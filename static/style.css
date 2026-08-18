@@ -158,3 +158,29 @@ input[type="file"] {
     color: #b00020;
     background: #ffe0e0;
 }
+
+.month-selector {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    font-family: monospace;
+}
+
+.month-selector button {
+    border: none;
+    background: transparent;
+    font-family: monospace;
+    font-size: 18px;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.month-selector button:hover {
+    background: #eeeeee;
+}
+
+.current-month {
+    min-width: 10ch;
+    text-align: center;
+}

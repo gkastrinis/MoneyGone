@@ -10,7 +10,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
+
+var templateFuncs = template.FuncMap{
+	"isNegative": func(amount float64) bool {
+		return amount < 0
+	},
+}
 
 var (
 	indexTemplate = template.Must(
@@ -18,7 +25,9 @@ var (
 	)
 
 	expensesTemplate = template.Must(
-		template.ParseFiles("templates/expenses.html"),
+		template.New("expenses.html").
+			Funcs(templateFuncs).
+			ParseFiles("templates/expenses.html"),
 	)
 
 	inlineEditTemplate = template.Must(
@@ -55,6 +64,14 @@ func Expenses(w http.ResponseWriter, r *http.Request) {
 }
 
 func listExpenses(w http.ResponseWriter, r *http.Request) {
+	month := r.URL.Query().Get("month")
+
+	if month == "" {
+		month = time.Now().Format("2006-01")
+	}
+
+	log.Printf("Loading expenses for %s", month)
+
 	rows, err := db.Query(`
 		SELECT
 			e.id,
@@ -66,13 +83,19 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		FROM expenses e
 		LEFT JOIN merchant_aliases ma
 			ON e.merchant = ma.original
+		WHERE
+			substr(e.date, 7, 4) || '-' ||
+			substr(e.date, 4, 2)
+			= ?
 		ORDER BY e.date DESC, e.id DESC
-	`)
+	`, month)
+
 	if err != nil {
 		http.Error(w, "Failed to load expenses", http.StatusInternalServerError)
 		log.Printf("query expenses: %v", err)
 		return
 	}
+
 	defer rows.Close()
 
 	var expenses []Expense
@@ -80,32 +103,43 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var expense Expense
 
-		err := rows.Scan(
+		if err := rows.Scan(
 			&expense.ID,
 			&expense.Date,
 			&expense.Merchant,
 			&expense.Alias,
 			&expense.Amount,
 			&expense.Category,
-		)
-		if err != nil {
-			http.Error(w, "Failed to read expenses", http.StatusInternalServerError)
+		); err != nil {
 			log.Printf("scan expense: %v", err)
-			return
+			continue
 		}
 
 		expenses = append(expenses, expense)
 	}
 
 	if err := rows.Err(); err != nil {
-		http.Error(w, "Failed to read expenses", http.StatusInternalServerError)
-		log.Printf("iterate expenses: %v", err)
-		return
+		log.Printf("rows: %v", err)
 	}
+
+	log.Printf("Loaded %d expenses for %s", len(expenses), month)
 
 	groups := GroupExpenses(expenses)
 
-	if err := expensesTemplate.Execute(w, groups); err != nil {
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		http.Error(w, "Invalid month", http.StatusBadRequest)
+		return
+	}
+
+	data := ExpensesPageData{
+		CurrentMonth:  t.Format("January 2006"),
+		PreviousMonth: t.AddDate(0, -1, 0).Format("2006-01"),
+		NextMonth:     t.AddDate(0, 1, 0).Format("2006-01"),
+		Groups:        groups,
+	}
+
+	if err := expensesTemplate.Execute(w, data); err != nil {
 		log.Printf("render expenses: %v", err)
 	}
 }

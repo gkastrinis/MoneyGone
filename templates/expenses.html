@@ -1,11 +1,26 @@
-<div class="expense expense-header">
-    <span>Date</span>
-    <span>Merchant</span>
-    <span>Amount</span>
-    <span>Category</span>
+<div class="month-selector">
+
+    <button
+        hx-get="/expenses?month={{.PreviousMonth}}"
+        hx-target="#expenses"
+        hx-swap="innerHTML">
+        &lt;
+    </button>
+
+    <span class="current-month">
+        {{.CurrentMonth}}
+    </span>
+
+    <button
+        hx-get="/expenses?month={{.NextMonth}}"
+        hx-target="#expenses"
+        hx-swap="innerHTML">
+        &gt;
+    </button>
+
 </div>
 
-{{range .}}
+{{range .Groups}}
 
 <div class="category-group">
 
@@ -39,7 +54,7 @@
 
         </span>
 
-        {{if .IsNegative}}
+        {{if isNegative .Amount}}
             <span class="amount negative">
                 {{printf "%.2f" .Amount}}
             </span>
@@ -79,6 +94,6 @@
 
 {{else}}
 
-<p>No expenses yet.</p>
+<p>No expenses for this month.</p>
 
 {{end}}
