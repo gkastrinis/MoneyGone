@@ -1,0 +1,18 @@
+<form
+    class="inline-edit category-group-edit"
+    hx-post="/category-group/save"
+    hx-target="#expenses"
+    hx-swap="innerHTML">
+
+    <input
+        type="hidden"
+        name="old_category"
+        value="{{.Category}}">
+
+    <input
+        name="category"
+        value="{{.Category}}"
+        autofocus
+        autocomplete="off">
+
+</form>

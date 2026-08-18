@@ -1,0 +1,84 @@
+<div class="expense expense-header">
+    <span>Date</span>
+    <span>Merchant</span>
+    <span>Amount</span>
+    <span>Category</span>
+</div>
+
+{{range .}}
+
+<div class="category-group">
+
+    <div
+        class="category-title"
+        hx-get="/category-group/edit?category={{.Category}}"
+        hx-target="this"
+        hx-swap="outerHTML">
+
+        === {{.Category}} ({{printf "%.2f" .Total}}) ===
+
+    </div>
+
+    {{range .Expenses}}
+
+    <div class="expense">
+
+        <span>{{.Date}}</span>
+
+        <span
+            class="editable merchant"
+            data-edit-type="merchant"
+            data-edit-id="{{.ID}}"
+            title="{{.Merchant}}">
+
+            {{if .Alias}}
+                {{.Alias}}
+            {{else}}
+                {{.Merchant}}
+            {{end}}
+
+        </span>
+
+        {{if .IsNegative}}
+            <span class="amount negative">
+                {{printf "%.2f" .Amount}}
+            </span>
+        {{else}}
+            <span class="amount positive">
+                {{printf "%.2f" .Amount}}
+            </span>
+        {{end}}
+
+        <span
+            class="editable category"
+            data-edit-type="category"
+            data-edit-id="{{.ID}}">
+
+            {{if .Category}}
+                {{.Category}}
+            {{else}}
+                uncategorized
+            {{end}}
+
+        </span>
+
+        <button
+            class="delete-expense"
+            hx-delete="/expense/delete?id={{.ID}}"
+            hx-target="#expenses"
+            hx-swap="innerHTML"
+            title="Delete expense">
+            ×
+        </button>
+
+    </div>
+
+    {{end}}
+
+</div>
+
+{{else}}
+
+<p>No expenses yet.</p>
+
+{{end}}

@@ -1,0 +1,14 @@
+<form
+    class="inline-edit"
+    hx-post="/save?id={{.ID}}&field={{.Field}}"
+    hx-target="#expenses"
+    hx-swap="innerHTML">
+
+    <input
+        name="value"
+        value="{{.Value}}"
+        placeholder="Category"
+        autocomplete="off"
+        autofocus>
+
+</form>

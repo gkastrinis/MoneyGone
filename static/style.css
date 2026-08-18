@@ -1,0 +1,160 @@
+body {
+    background: #ffffff;
+    color: #000000;
+
+    font-family: monospace;
+    font-size: 14px;
+    line-height: 1.5;
+
+    margin: 30px;
+}
+
+h1,
+h2 {
+    font-size: 16px;
+    font-weight: normal;
+    margin: 0 0 12px 0;
+}
+
+h2 {
+    margin-top: 30px;
+}
+
+form {
+    margin-bottom: 20px;
+}
+
+input,
+button {
+    font-family: monospace;
+    font-size: 14px;
+
+    background: #ffffff;
+    color: #000000;
+
+    border: 1px solid #000000;
+    border-radius: 0;
+
+    padding: 3px 6px;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:hover {
+    background: #eeeeee;
+}
+
+input[type="file"] {
+    border: none;
+    padding: 3px 0;
+}
+
+#expenses {
+    margin-top: 10px;
+}
+
+.expense {
+    display: grid;
+    grid-template-columns: 12ch 30ch 12ch 20ch 3ch;
+    column-gap: 2ch;
+
+    white-space: nowrap;
+}
+
+.expense:hover {
+    background: #eeeeee;
+}
+
+.expense-header {
+    border-bottom: 1px solid #000000;
+    margin-bottom: 2px;
+}
+
+.input-row {
+    display: flex;
+    align-items: center;
+    gap: 30px;
+}
+
+.input-row form {
+    margin: 0;
+}
+
+.merchant {
+    cursor: pointer;
+}
+
+.merchant:hover {
+    background: #eeeeee;
+}
+
+.amount {
+    padding: 0 5px;
+    font-weight: bold;
+}
+
+.amount.negative {
+    background: #ffdede;
+    color: #a00000;
+}
+
+.amount.positive {
+    background: #dff5df;
+    color: #006b00;
+}
+
+.editable {
+    cursor: pointer;
+}
+
+.editable:hover {
+    background: #eeeeee;
+}
+
+.inline-edit {
+    margin: 0;
+    display: inline;
+}
+
+.inline-edit input {
+    font-family: monospace;
+    font-size: 14px;
+    border: 1px solid #000;
+    border-radius: 0;
+    padding: 2px 4px;
+}
+
+.category-title {
+    margin-top: 20px;
+    margin-bottom: 4px;
+    font-weight: bold;
+}
+
+.category-title {
+    margin-top: 20px;
+    margin-bottom: 4px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.category-title:hover {
+    background: #eeeeee;
+}
+
+.delete-expense {
+    border: none;
+    background: transparent;
+    color: #aaa;
+    font-family: inherit;
+    font-size: 16px;
+    cursor: pointer;
+    padding: 0;
+    width: 3ch;
+}
+
+.delete-expense:hover {
+    color: #b00020;
+    background: #ffe0e0;
+}
