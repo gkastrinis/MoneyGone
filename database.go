@@ -2,8 +2,9 @@ package main
 
 import (
 	"database/sql"
-	"os"
 	_ "modernc.org/sqlite"
+	"os"
+	"strings"
 )
 
 var db *sql.DB
@@ -30,7 +31,8 @@ func InitDB() error {
 			date TEXT NOT NULL,
 			merchant TEXT NOT NULL,
 			amount REAL NOT NULL,
-			category TEXT
+			category TEXT,
+			merchant_alias_override TEXT
 		);
 
 		CREATE TABLE IF NOT EXISTS merchant_aliases (
@@ -39,5 +41,44 @@ func InitDB() error {
 		);
 	`)
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		ALTER TABLE expenses
+		ADD COLUMN merchant_alias_override TEXT
+	`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE expenses
+		SET merchant_alias_override = (
+			SELECT ma.alias
+			FROM merchant_aliases ma
+			WHERE ma.original = expenses.merchant
+		)
+		WHERE (merchant_alias_override IS NULL OR TRIM(merchant_alias_override) = '')
+			AND EXISTS (
+				SELECT 1
+				FROM merchant_aliases ma
+				WHERE ma.original = expenses.merchant
+					AND TRIM(ma.alias) != ''
+					AND TRIM(ma.alias) != TRIM(expenses.merchant)
+			)
+	`)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		DELETE FROM merchant_aliases
+	`)
+	if err != nil {
+		return err
+	}
+
+	return nil
 }

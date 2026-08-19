@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"database/sql"
 	"encoding/csv"
 	"html/template"
 	"io"
@@ -77,12 +76,10 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 			e.id,
 			e.date,
 			e.merchant,
-			COALESCE(ma.alias, ''),
+			COALESCE(NULLIF(TRIM(e.merchant_alias_override), ''), e.merchant),
 			e.amount,
 			COALESCE(e.category, '')
 		FROM expenses e
-		LEFT JOIN merchant_aliases ma
-			ON e.merchant = ma.original
 		WHERE
 			substr(e.date, 7, 4) || '-' ||
 			substr(e.date, 4, 2)
@@ -448,30 +445,27 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case "merchant":
-		var original string
+		var (
+			merchant string
+			override string
+		)
 
 		err := db.QueryRow(`
-			SELECT merchant
+			SELECT merchant, COALESCE(merchant_alias_override, '')
 			FROM expenses
 			WHERE id = ?
-		`, id).Scan(&original)
+		`, id).Scan(&merchant, &override)
 
 		if err != nil {
 			http.Error(w, "Expense not found", http.StatusNotFound)
 			return
 		}
 
-		err = db.QueryRow(`
-			SELECT COALESCE(alias, '')
-			FROM merchant_aliases
-			WHERE original = ?
-		`, original).Scan(&value)
-
-		if err == sql.ErrNoRows {
-			value = original
-		} else if err != nil {
-			http.Error(w, "Failed to load merchant", http.StatusInternalServerError)
-			return
+		override = strings.TrimSpace(override)
+		if override != "" {
+			value = override
+		} else {
+			value = merchant
 		}
 	}
 
@@ -533,7 +527,6 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case "merchant":
-
 		var original string
 
 		err := db.QueryRow(`
@@ -552,21 +545,17 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if value == "" || value == original {
-
 			_, err = db.Exec(`
-				DELETE FROM merchant_aliases
-				WHERE original = ?
-			`, original)
-
+				UPDATE expenses
+				SET merchant_alias_override = NULL
+				WHERE id = ?
+			`, id)
 		} else {
-
 			_, err = db.Exec(`
-				INSERT INTO merchant_aliases (original, alias)
-				VALUES (?, ?)
-				ON CONFLICT(original)
-				DO UPDATE SET alias = excluded.alias
-			`, original, value)
-
+				UPDATE expenses
+				SET merchant_alias_override = ?
+				WHERE id = ?
+			`, value, id)
 		}
 
 		if err != nil {

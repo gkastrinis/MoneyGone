@@ -39,6 +39,14 @@ button {
     padding: 3px 6px;
 }
 
+select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-image: none;
+    box-shadow: none;
+}
+
 button {
     cursor: pointer;
 }
@@ -130,9 +138,28 @@ input[type="file"] {
 .inline-edit select {
     font-family: monospace;
     font-size: 14px;
-    border: 1px solid #000;
-    border-radius: 0;
+    border: 1px solid #000 !important;
+    border-radius: 0 !important;
     padding: 2px 4px;
+    background-color: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    outline: none;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+}
+
+.inline-edit select:focus {
+    border: 1px solid #000 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    outline: none;
+}
+
+.category-group-edit {
+    display: block;
+    margin: 0;
 }
 
 .category-title {
@@ -150,6 +177,14 @@ input[type="file"] {
 
 .category-title:hover {
     background: #eeeeee;
+}
+
+.category-title-edit {
+    cursor: default;
+}
+
+.category-title-edit:hover {
+    background: transparent;
 }
 
 .delete-expense {

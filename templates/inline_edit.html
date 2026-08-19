@@ -37,6 +37,15 @@
             disabled>
 
         <button type="submit">Save</button>
+    {{else if eq .Field "merchant"}}
+        <input
+            name="value"
+            value="{{.Value}}"
+            placeholder="Merchant alias"
+            autocomplete="off"
+            autofocus>
+
+        <button type="submit">Save</button>
     {{else}}
         <input
             name="value"
