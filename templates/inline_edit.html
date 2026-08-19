@@ -4,11 +4,46 @@
     hx-target="#expenses"
     hx-swap="innerHTML">
 
-    <input
-        name="value"
-        value="{{.Value}}"
-        placeholder="Category"
-        autocomplete="off"
-        autofocus>
+    {{if eq .Field "category"}}
+        <select
+            name="value"
+            autofocus
+            onchange="
+                const isNew = this.value === '__new__';
+                const input = this.form.querySelector('input[name=&quot;new_value&quot;]');
+                input.style.display = isNew ? 'inline-block' : 'none';
+                input.disabled = !isNew;
+                input.required = isNew;
+                if (isNew) {
+                    input.focus();
+                } else {
+                    this.form.requestSubmit();
+                }
+            ">
+            <option value="" {{if not .Value}}selected{{end}}>uncategorized</option>
+
+            {{range .Categories}}
+                <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{.}}</option>
+            {{end}}
+
+            <option value="__new__">+ Add new category...</option>
+        </select>
+
+        <input
+            name="new_value"
+            placeholder="New category"
+            autocomplete="off"
+            style="display:none"
+            disabled>
+
+        <button type="submit">Save</button>
+    {{else}}
+        <input
+            name="value"
+            value="{{.Value}}"
+            placeholder="Category"
+            autocomplete="off"
+            autofocus>
+    {{end}}
 
 </form>

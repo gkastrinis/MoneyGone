@@ -1,8 +1,8 @@
 package main
 
 import (
-	"database/sql"
 	"bufio"
+	"database/sql"
 	"encoding/csv"
 	"html/template"
 	"io"
@@ -420,7 +420,10 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var value string
+	var (
+		value      string
+		categories []string
+	)
 
 	switch field {
 
@@ -433,6 +436,14 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			http.Error(w, "Expense not found", http.StatusNotFound)
+			return
+		}
+
+		value = strings.TrimSpace(value)
+
+		categories, err = loadCategories()
+		if err != nil {
+			http.Error(w, "Failed to load categories", http.StatusInternalServerError)
 			return
 		}
 
@@ -465,13 +476,15 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := struct {
-		ID    string
-		Field string
-		Value string
+		ID         string
+		Field      string
+		Value      string
+		Categories []string
 	}{
-		ID:    id,
-		Field: field,
-		Value: value,
+		ID:         id,
+		Field:      field,
+		Value:      value,
+		Categories: categories,
 	}
 
 	if err := inlineEditTemplate.Execute(w, data); err != nil {
@@ -493,6 +506,16 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 	switch field {
 
 	case "category":
+		newCategory := strings.TrimSpace(r.FormValue("new_value"))
+
+		if value == "__new__" {
+			if newCategory == "" {
+				http.Error(w, "New category is required", http.StatusBadRequest)
+				return
+			}
+
+			value = newCategory
+		}
 
 		_, err := db.Exec(`
 			UPDATE expenses
@@ -566,6 +589,38 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 	}
 
 	listExpenses(w, r)
+}
+
+func loadCategories() ([]string, error) {
+	rows, err := db.Query(`
+		SELECT DISTINCT TRIM(category)
+		FROM expenses
+		WHERE category IS NOT NULL
+			AND TRIM(category) != ''
+		ORDER BY LOWER(TRIM(category)), TRIM(category)
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	categories := []string{}
+
+	for rows.Next() {
+		var category string
+
+		if err := rows.Scan(&category); err != nil {
+			return nil, err
+		}
+
+		categories = append(categories, category)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return categories, nil
 }
 
 func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {

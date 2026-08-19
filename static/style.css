@@ -25,6 +25,7 @@ form {
 }
 
 input,
+select,
 button {
     font-family: monospace;
     font-size: 14px;
@@ -119,6 +120,14 @@ input[type="file"] {
 }
 
 .inline-edit input {
+    font-family: monospace;
+    font-size: 14px;
+    border: 1px solid #000;
+    border-radius: 0;
+    padding: 2px 4px;
+}
+
+.inline-edit select {
     font-family: monospace;
     font-size: 14px;
     border: 1px solid #000;
