@@ -1,22 +1,55 @@
 <div class="month-selector">
+    <div
+        id="month-context"
+        data-selected-month="{{.SelectedMonth}}"
+        data-has-entries="{{.HasEntries}}"
+        style="display: none;">
+    </div>
 
+    {{if .HasPreviousMonth}}
     <button
         hx-get="/expenses?month={{.PreviousMonth}}"
         hx-target="#expenses"
         hx-swap="innerHTML">
         &lt;
     </button>
+    {{else}}
+    <span class="month-nav-placeholder">&lt;</span>
+    {{end}}
 
-    <span class="current-month">
-        {{.CurrentMonth}}
-    </span>
+    <div class="month-meta">
+        <span class="month-heading">
+            <span class="current-month">
+                {{.CurrentMonth}}
+            </span>
+            <span class="month-totals">
+                <span class="month-total-positive">
+                    + {{printf "%.2f" .PositiveTotal}}
+                </span>
+                |
+                <span class="month-total-negative">
+                    - {{printf "%.2f" (abs .NegativeTotal)}}
+                </span>
+            </span>
+        </span>
 
+        {{if .LatestEntryDate}}
+        <span class="latest-entry-date" style="color: #aaa;">
+            latest entry: {{.LatestEntryDate}}
+        </span>
+        {{end}}
+    </div>
+
+    {{if .HasNextMonth}}
     <button
         hx-get="/expenses?month={{.NextMonth}}"
         hx-target="#expenses"
         hx-swap="innerHTML">
         &gt;
     </button>
+    {{else}}
+    <span class="month-nav-placeholder">&gt;</span>
+    {{end}}
 
 </div>
 
@@ -25,12 +58,14 @@
 <div class="category-group">
 
     <div
-        class="category-title"
-        hx-get="/category-group/edit?category={{.Category}}"
+        class="category-title{{if not (canRenameCategory .Category)}} category-title-locked{{end}}"
+        {{if canRenameCategory .Category}}
+        hx-get="/category-group/edit?category={{.Category}}&month={{$.SelectedMonth}}"
         hx-target="this"
-        hx-swap="outerHTML">
+        hx-swap="outerHTML"
+        {{end}}>
 
-        === {{.Category}} ({{printf "%.2f" .Total}}) ===
+        === {{categoryLabel .Category}} ({{printf "%.2f" .Total}}) ===
 
     </div>
 
@@ -38,12 +73,13 @@
 
     <div class="expense">
 
-        <span>{{.Date}}</span>
+        <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
 
         <span
             class="editable merchant"
             data-edit-type="merchant"
             data-edit-id="{{.ID}}"
+            data-month="{{$.SelectedMonth}}"
             title="{{.Merchant}}">
 
             {{if .Alias}}
@@ -79,6 +115,7 @@
 
         <button
             class="delete-expense"
+            type="button"
             hx-delete="/expense/delete?id={{.ID}}"
             hx-target="#expenses"
             hx-swap="innerHTML"

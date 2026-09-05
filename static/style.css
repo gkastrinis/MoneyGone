@@ -9,6 +9,10 @@ body {
     margin: 30px;
 }
 
+html {
+    background: #ffffff;
+}
+
 h1,
 h2 {
     font-size: 16px;
@@ -85,6 +89,14 @@ input[type="file"] {
     display: flex;
     align-items: center;
     gap: 30px;
+}
+
+.input-row.has-entries {
+    margin-top: 14px;
+}
+
+#expenses:has(#month-context[data-has-entries="true"]) + .input-row {
+    margin-top: 14px;
 }
 
 .input-row form {
@@ -179,6 +191,14 @@ input[type="file"] {
     background: #eeeeee;
 }
 
+.category-title-locked {
+    cursor: default;
+}
+
+.category-title-locked:hover {
+    background: transparent;
+}
+
 .category-title-edit {
     cursor: default;
 }
@@ -224,7 +244,203 @@ input[type="file"] {
     background: #eeeeee;
 }
 
+.month-nav-placeholder {
+    color: #aaa;
+    display: inline-block;
+    font-size: 18px;
+    padding: 0 4px;
+}
+
 .current-month {
     min-width: 10ch;
     text-align: center;
+}
+
+.month-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.month-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.month-totals {
+    color: #444;
+}
+
+.month-total-positive {
+    color: #006b00;
+}
+
+.month-total-negative {
+    color: #a00000;
+}
+
+.latest-entry-date {
+    font-size: 12px;
+    color: #aaa;
+}
+
+.expense-date {
+    color: #aaa;
+}
+
+@media (prefers-color-scheme: dark) {
+    html {
+        background: #111111;
+    }
+
+    body {
+        background: #111111;
+        color: #e6e6e6;
+    }
+
+    input,
+    select,
+    button {
+        background: #1a1a1a;
+        color: #e6e6e6;
+        border-color: #666666;
+    }
+
+    button:hover,
+    .expense:hover,
+    .merchant:hover,
+    .editable:hover,
+    .month-selector button:hover,
+    .category-title:hover {
+        background: #2a2a2a;
+    }
+
+    .expense-header {
+        border-bottom-color: #666666;
+    }
+
+    .inline-edit input {
+        border-color: #666666;
+        background: #1a1a1a;
+        color: #e6e6e6;
+    }
+
+    .inline-edit select {
+        border-color: #666666 !important;
+        background-color: #1a1a1a !important;
+        color: #e6e6e6 !important;
+    }
+
+    .inline-edit select:focus {
+        border-color: #999999 !important;
+    }
+
+    .amount.negative {
+        background: #4a1f1f;
+        color: #ffb3b3;
+    }
+
+    .amount.positive {
+        background: #1f4a26;
+        color: #b7f5c0;
+    }
+
+    .delete-expense {
+        color: #888888;
+    }
+
+    .delete-expense:hover {
+        color: #ff8fa3;
+        background: #3a1f26;
+    }
+
+    .month-totals {
+        color: #b8b8b8;
+    }
+
+    .month-total-positive {
+        color: #b7f5c0;
+    }
+
+    .month-total-negative {
+        color: #ffb3b3;
+    }
+}
+
+html[data-theme="dark"] {
+    background: #111111;
+}
+
+html[data-theme="dark"] body {
+    background: #111111;
+    color: #e6e6e6;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] button {
+    background: #1a1a1a;
+    color: #e6e6e6;
+    border-color: #666666;
+}
+
+html[data-theme="dark"] button:hover,
+html[data-theme="dark"] .expense:hover,
+html[data-theme="dark"] .merchant:hover,
+html[data-theme="dark"] .editable:hover,
+html[data-theme="dark"] .month-selector button:hover,
+html[data-theme="dark"] .category-title:hover {
+    background: #2a2a2a;
+}
+
+html[data-theme="dark"] .expense-header {
+    border-bottom-color: #666666;
+}
+
+html[data-theme="dark"] .inline-edit input {
+    border-color: #666666;
+    background: #1a1a1a;
+    color: #e6e6e6;
+}
+
+html[data-theme="dark"] .inline-edit select {
+    border-color: #666666 !important;
+    background-color: #1a1a1a !important;
+    color: #e6e6e6 !important;
+}
+
+html[data-theme="dark"] .inline-edit select:focus {
+    border-color: #999999 !important;
+}
+
+html[data-theme="dark"] .amount.negative {
+    background: #4a1f1f;
+    color: #ffb3b3;
+}
+
+html[data-theme="dark"] .amount.positive {
+    background: #1f4a26;
+    color: #b7f5c0;
+}
+
+html[data-theme="dark"] .delete-expense {
+    color: #888888;
+}
+
+html[data-theme="dark"] .delete-expense:hover {
+    color: #ff8fa3;
+    background: #3a1f26;
+}
+
+html[data-theme="dark"] .month-totals {
+    color: #b8b8b8;
+}
+
+html[data-theme="dark"] .month-total-positive {
+    color: #b7f5c0;
+}
+
+html[data-theme="dark"] .month-total-negative {
+    color: #ffb3b3;
 }

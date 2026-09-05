@@ -5,6 +5,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
 
     <title>Money Gone?</title>
 
@@ -12,17 +13,23 @@
         rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='80' font-family='monospace' fill='black'%3E%3F%3C/text%3E%3C/svg%3E">
 
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v=2">
 
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 
 <body>
 
+<div id="expenses"
+     hx-get="/expenses"
+     hx-trigger="load">
+</div>
+
 <div class="input-row">
 
     <form
         hx-post="/expenses"
+        hx-vals='js:{month: getSelectedMonth()}'
         hx-target="#expenses"
         hx-swap="innerHTML">
 
@@ -45,6 +52,7 @@
 
     <form
         hx-post="/import"
+        hx-vals='js:{month: getSelectedMonth()}'
         hx-target="#expenses"
         hx-swap="innerHTML"
         enctype="multipart/form-data">
@@ -61,11 +69,6 @@
 
 </div>
 
-<div id="expenses"
-     hx-get="/expenses"
-     hx-trigger="load">
-</div>
-
 </body>
 
 <script>
@@ -78,13 +81,29 @@ document.addEventListener("click", function (event) {
 
     const type = field.dataset.editType;
     const id = field.dataset.editId;
+    const month = field.dataset.month || getSelectedMonth();
 
-    htmx.ajax("GET", `/edit?id=${id}&field=${type}`, {
+    htmx.ajax("GET", `/edit?id=${id}&field=${type}&month=${encodeURIComponent(month)}`, {
         target: field,
         swap: "outerHTML"
     });
 });
 
+function getSelectedMonth() {
+    const monthContext = document.querySelector("#expenses #month-context");
+    return monthContext?.dataset.selectedMonth || "";
+}
+
+function syncInputRowSpacing() {
+    const inputRow = document.querySelector(".input-row");
+    if (!inputRow) {
+        return;
+    }
+
+    const monthContext = document.querySelector("#expenses #month-context");
+    const hasEntries = monthContext?.dataset.hasEntries === "true";
+    inputRow.classList.toggle("has-entries", hasEntries);
+}
 
 document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape") {
@@ -98,11 +117,35 @@ document.addEventListener("keydown", function (event) {
     }
 
     // Cancel the edit.
-    htmx.ajax("GET", "/expenses", {
+    const month = getSelectedMonth();
+    const url = month
+        ? `/expenses?month=${encodeURIComponent(month)}`
+        : "/expenses";
+
+    htmx.ajax("GET", url, {
         target: "#expenses",
         swap: "innerHTML"
     });
 });
+
+const darkModeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function syncSystemTheme() {
+    document.documentElement.dataset.theme = darkModeQuery.matches
+        ? "dark"
+        : "light";
+}
+
+syncSystemTheme();
+darkModeQuery.addEventListener("change", syncSystemTheme);
+
+document.body.addEventListener("htmx:afterSwap", function (event) {
+    if (event.detail?.target?.id === "expenses") {
+        syncInputRowSpacing();
+    }
+});
+
+syncInputRowSpacing();
 </script>
 
 </html>

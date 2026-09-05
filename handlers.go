@@ -6,7 +6,9 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +18,29 @@ var templateFuncs = template.FuncMap{
 	"isNegative": func(amount float64) bool {
 		return amount < 0
 	},
+	"abs": func(amount float64) float64 {
+		return math.Abs(amount)
+	},
+	"categoryLabel": func(category string) string {
+		switch normalizeCategory(category) {
+		case specialCategoryBudget:
+			return "budget (⬇)"
+		case specialCategoryExpected:
+			return "expected (⬆)"
+		default:
+			return category
+		}
+	},
+	"canRenameCategory": func(category string) bool {
+		return !isSpecialCategory(category)
+	},
 }
+
+const (
+	specialCategoryBudget   = "budget"
+	specialCategoryExpected = "expected"
+	uncategorizedCategory   = "Uncategorized"
+)
 
 var (
 	indexTemplate = template.Must(
@@ -122,6 +146,8 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	log.Printf("Loaded %d expenses for %s", len(expenses), month)
 
 	groups := GroupExpenses(expenses)
+	latestEntryDate := latestDateInMonth(expenses)
+	positiveTotal, negativeTotal := monthlyTotals(expenses)
 
 	t, err := time.Parse("2006-01", month)
 	if err != nil {
@@ -129,16 +155,128 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	navigableMonths, err := loadNavigableMonths(time.Now().Format("2006-01"))
+	if err != nil {
+		http.Error(w, "Failed to load month navigation", http.StatusInternalServerError)
+		log.Printf("query navigable months: %v", err)
+		return
+	}
+
+	previousMonth, nextMonth := findAdjacentNavigableMonths(month, navigableMonths)
+
 	data := ExpensesPageData{
-		CurrentMonth:  t.Format("January 2006"),
-		PreviousMonth: t.AddDate(0, -1, 0).Format("2006-01"),
-		NextMonth:     t.AddDate(0, 1, 0).Format("2006-01"),
-		Groups:        groups,
+		CurrentMonth:     t.Format("January 2006"),
+		SelectedMonth:    month,
+		HasEntries:       len(expenses) > 0,
+		PreviousMonth:    previousMonth,
+		HasPreviousMonth: previousMonth != "",
+		NextMonth:        nextMonth,
+		HasNextMonth:     nextMonth != "",
+		LatestEntryDate:  latestEntryDate,
+		PositiveTotal:    positiveTotal,
+		NegativeTotal:    negativeTotal,
+		Groups:           groups,
 	}
 
 	if err := expensesTemplate.Execute(w, data); err != nil {
 		log.Printf("render expenses: %v", err)
 	}
+}
+
+func latestDateInMonth(expenses []Expense) string {
+	var latest time.Time
+	var latestRaw string
+
+	for _, expense := range expenses {
+		d, err := time.Parse("02/01/2006", expense.Date)
+		if err != nil {
+			continue
+		}
+
+		if latestRaw == "" || d.After(latest) {
+			latest = d
+			latestRaw = expense.Date
+		}
+	}
+
+	return latestRaw
+}
+
+func monthlyTotals(expenses []Expense) (float64, float64) {
+	var positiveTotal float64
+	var negativeTotal float64
+
+	for _, expense := range expenses {
+		if expense.Amount >= 0 {
+			positiveTotal += expense.Amount
+			continue
+		}
+
+		negativeTotal += expense.Amount
+	}
+
+	return positiveTotal, negativeTotal
+}
+
+func loadNavigableMonths(currentMonth string) ([]string, error) {
+	rows, err := db.Query(`
+		SELECT DISTINCT
+			substr(date, 7, 4) || '-' || substr(date, 4, 2) AS month
+		FROM expenses
+		WHERE length(date) >= 10
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	monthsSet := map[string]struct{}{
+		currentMonth: {},
+	}
+
+	for rows.Next() {
+		var month string
+		if err := rows.Scan(&month); err != nil {
+			return nil, err
+		}
+
+		if _, err := time.Parse("2006-01", month); err != nil {
+			continue
+		}
+
+		monthsSet[month] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	months := make([]string, 0, len(monthsSet))
+	for month := range monthsSet {
+		months = append(months, month)
+	}
+
+	sort.Strings(months)
+	return months, nil
+}
+
+func findAdjacentNavigableMonths(selectedMonth string, months []string) (string, string) {
+	var previousMonth string
+	var nextMonth string
+
+	for _, month := range months {
+		if month < selectedMonth {
+			previousMonth = month
+			continue
+		}
+
+		if month > selectedMonth {
+			nextMonth = month
+			break
+		}
+	}
+
+	return previousMonth, nextMonth
 }
 
 func addExpense(w http.ResponseWriter, r *http.Request) {
@@ -361,11 +499,7 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 	order := []string{}
 
 	for _, expense := range expenses {
-		category := expense.Category
-
-		if category == "" {
-			category = "Uncategorized"
-		}
+		category := canonicalCategory(expense.Category)
 
 		group, exists := groups[category]
 
@@ -382,16 +516,30 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 		group.Total += expense.Amount
 	}
 
-	result := make([]ExpenseGroup, 0, len(order))
+	ensureCategoryGroup(groups, &order, uncategorizedCategory)
+	ensureCategoryGroup(groups, &order, specialCategoryBudget)
+	ensureCategoryGroup(groups, &order, specialCategoryExpected)
+
+	result := make([]ExpenseGroup, 0, len(order)+3)
 
 	// Always put Uncategorized first.
-	if group, exists := groups["Uncategorized"]; exists {
+	if group, exists := groups[uncategorizedCategory]; exists {
+		result = append(result, *group)
+	}
+
+	if group, exists := groups[specialCategoryBudget]; exists {
+		result = append(result, *group)
+	}
+
+	if group, exists := groups[specialCategoryExpected]; exists {
 		result = append(result, *group)
 	}
 
 	// Add every other category in its existing order.
 	for _, category := range order {
-		if category == "Uncategorized" {
+		if category == uncategorizedCategory ||
+			category == specialCategoryBudget ||
+			category == specialCategoryExpected {
 			continue
 		}
 
@@ -401,9 +549,48 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 	return result
 }
 
+func ensureCategoryGroup(groups map[string]*ExpenseGroup, order *[]string, category string) {
+	if _, exists := groups[category]; exists {
+		return
+	}
+
+	groups[category] = &ExpenseGroup{Category: category}
+	*order = append(*order, category)
+}
+
+func canonicalCategory(category string) string {
+	trimmed := strings.TrimSpace(category)
+	if trimmed == "" {
+		return uncategorizedCategory
+	}
+
+	switch normalizeCategory(trimmed) {
+	case specialCategoryBudget:
+		return specialCategoryBudget
+	case specialCategoryExpected:
+		return specialCategoryExpected
+	default:
+		return trimmed
+	}
+}
+
+func normalizeCategory(category string) string {
+	return strings.ToLower(strings.TrimSpace(category))
+}
+
+func isSpecialCategory(category string) bool {
+	switch normalizeCategory(category) {
+	case specialCategoryBudget, specialCategoryExpected:
+		return true
+	default:
+		return false
+	}
+}
+
 func EditField(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	field := r.URL.Query().Get("field")
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
 
 	if id == "" || field == "" {
 		http.Error(w, "Missing parameters", http.StatusBadRequest)
@@ -474,11 +661,13 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		Field      string
 		Value      string
 		Categories []string
+		Month      string
 	}{
 		ID:         id,
 		Field:      field,
 		Value:      value,
 		Categories: categories,
+		Month:      month,
 	}
 
 	if err := inlineEditTemplate.Execute(w, data); err != nil {
@@ -594,6 +783,7 @@ func loadCategories() ([]string, error) {
 	defer rows.Close()
 
 	categories := []string{}
+	seen := map[string]struct{}{}
 
 	for rows.Next() {
 		var category string
@@ -602,6 +792,12 @@ func loadCategories() ([]string, error) {
 			return nil, err
 		}
 
+		normalized := normalizeCategory(category)
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+
 		categories = append(categories, category)
 	}
 
@@ -609,16 +805,34 @@ func loadCategories() ([]string, error) {
 		return nil, err
 	}
 
+	if _, exists := seen[specialCategoryBudget]; !exists {
+		categories = append([]string{specialCategoryBudget}, categories...)
+	}
+	if _, exists := seen[specialCategoryExpected]; !exists {
+		insertAt := 0
+		if len(categories) > 0 && categories[0] == specialCategoryBudget {
+			insertAt = 1
+		}
+		categories = append(categories[:insertAt], append([]string{specialCategoryExpected}, categories[insertAt:]...)...)
+	}
+
 	return categories, nil
 }
 
 func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {
 	category := r.URL.Query().Get("category")
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
+	if isSpecialCategory(category) {
+		http.Error(w, "Category is not renamable", http.StatusForbidden)
+		return
+	}
 
 	data := struct {
 		Category string
+		Month    string
 	}{
 		Category: category,
+		Month:    month,
 	}
 
 	if err := categoryGroupEditTemplate.Execute(w, data); err != nil {
@@ -632,6 +846,11 @@ func SaveCategoryGroup(w http.ResponseWriter, r *http.Request) {
 
 	if oldCategory == "" || newCategory == "" {
 		http.Error(w, "Category cannot be empty", http.StatusBadRequest)
+		return
+	}
+
+	if isSpecialCategory(oldCategory) {
+		http.Error(w, "Category is not renamable", http.StatusForbidden)
 		return
 	}
 

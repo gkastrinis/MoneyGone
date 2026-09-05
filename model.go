@@ -16,10 +16,17 @@ type ExpenseGroup struct {
 }
 
 type ExpensesPageData struct {
-	CurrentMonth  string
-	PreviousMonth string
-	NextMonth     string
-	Groups        []ExpenseGroup
+	CurrentMonth     string
+	SelectedMonth    string
+	HasEntries       bool
+	PreviousMonth    string
+	HasPreviousMonth bool
+	NextMonth        string
+	HasNextMonth     bool
+	LatestEntryDate  string
+	PositiveTotal    float64
+	NegativeTotal    float64
+	Groups           []ExpenseGroup
 }
 
 func (e Expense) IsNegative() bool {
