@@ -5,6 +5,7 @@ type Expense struct {
 	Date     string
 	Merchant string
 	Alias    string
+	IsDuplicateMerchant bool
 	Amount   float64
 	Category string
 }
@@ -35,4 +36,8 @@ func (e Expense) IsNegative() bool {
 
 func (e Expense) HasCategory() bool {
 	return e.Category != ""
+}
+
+func (e Expense) IsSmallNegative() bool {
+	return e.Amount < 0 && e.Amount >= -15
 }

@@ -76,7 +76,7 @@
         <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
 
         <span
-            class="editable merchant"
+            class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}"
             data-edit-type="merchant"
             data-edit-id="{{.ID}}"
             data-month="{{$.SelectedMonth}}"

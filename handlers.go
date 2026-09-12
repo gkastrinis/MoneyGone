@@ -145,6 +145,7 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Loaded %d expenses for %s", len(expenses), month)
 
+	markDuplicateMerchantsInMonth(expenses)
 	groups := GroupExpenses(expenses)
 	latestEntryDate := latestDateInMonth(expenses)
 	positiveTotal, negativeTotal := monthlyTotals(expenses)
@@ -216,6 +217,23 @@ func monthlyTotals(expenses []Expense) (float64, float64) {
 	}
 
 	return positiveTotal, negativeTotal
+}
+
+func markDuplicateMerchantsInMonth(expenses []Expense) {
+	counts := make(map[string]int)
+
+	for i := range expenses {
+		key := strings.ToLower(strings.TrimSpace(expenses[i].Merchant))
+		if key == "" {
+			continue
+		}
+		counts[key]++
+	}
+
+	for i := range expenses {
+		key := strings.ToLower(strings.TrimSpace(expenses[i].Merchant))
+		expenses[i].IsDuplicateMerchant = key != "" && counts[key] > 1
+	}
 }
 
 func loadNavigableMonths(currentMonth string) ([]string, error) {
@@ -535,11 +553,24 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 		result = append(result, *group)
 	}
 
-	// Add every other category in its existing order.
+	// Put starred categories right below budget/expected.
 	for _, category := range order {
 		if category == uncategorizedCategory ||
 			category == specialCategoryBudget ||
-			category == specialCategoryExpected {
+			category == specialCategoryExpected ||
+			!isStarredCategory(category) {
+			continue
+		}
+
+		result = append(result, *groups[category])
+	}
+
+	// Add every remaining category in its existing order.
+	for _, category := range order {
+		if category == uncategorizedCategory ||
+			category == specialCategoryBudget ||
+			category == specialCategoryExpected ||
+			isStarredCategory(category) {
 			continue
 		}
 
@@ -816,7 +847,53 @@ func loadCategories() ([]string, error) {
 		categories = append(categories[:insertAt], append([]string{specialCategoryExpected}, categories[insertAt:]...)...)
 	}
 
-	return categories, nil
+	return prioritizeStarredCategories(categories), nil
+}
+
+func prioritizeStarredCategories(categories []string) []string {
+	if len(categories) == 0 {
+		return categories
+	}
+
+	prioritized := make([]string, 0, len(categories))
+
+	for _, category := range categories {
+		if normalizeCategory(category) == specialCategoryBudget {
+			prioritized = append(prioritized, category)
+		}
+	}
+
+	for _, category := range categories {
+		if normalizeCategory(category) == specialCategoryExpected {
+			prioritized = append(prioritized, category)
+		}
+	}
+
+	for _, category := range categories {
+		if normalizeCategory(category) == specialCategoryBudget ||
+			normalizeCategory(category) == specialCategoryExpected ||
+			!isStarredCategory(category) {
+			continue
+		}
+
+		prioritized = append(prioritized, category)
+	}
+
+	for _, category := range categories {
+		if normalizeCategory(category) == specialCategoryBudget ||
+			normalizeCategory(category) == specialCategoryExpected ||
+			isStarredCategory(category) {
+			continue
+		}
+
+		prioritized = append(prioritized, category)
+	}
+
+	return prioritized
+}
+
+func isStarredCategory(category string) bool {
+	return strings.HasPrefix(strings.TrimSpace(category), "*")
 }
 
 func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {

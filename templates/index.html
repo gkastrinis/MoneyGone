@@ -25,47 +25,60 @@
      hx-trigger="load">
 </div>
 
-<div class="input-row">
+<div class="entry-controls">
 
-    <form
-        hx-post="/expenses"
-        hx-vals='js:{month: getSelectedMonth()}'
-        hx-target="#expenses"
-        hx-swap="innerHTML">
+    <button
+        type="button"
+        id="highlight-toggle"
+        class="highlight-toggle"
+        aria-pressed="false">
+        Enable highlighting
+    </button>
 
-        <input
-            name="merchant"
-            placeholder="Merchant"
-            required>
+    <div class="input-row">
 
-        <input
-            name="amount"
-            type="number"
-            step="0.01"
-            placeholder="Amount"
-            required>
+        <form
+            hx-post="/expenses"
+            hx-vals='js:{month: getSelectedMonth()}'
+            hx-target="#expenses"
+            hx-swap="innerHTML">
 
-        <button type="submit">Add</button>
+            <input
+                name="merchant"
+                placeholder="Merchant"
+                required>
 
-    </form>
+            <input
+                name="amount"
+                type="number"
+                step="0.01"
+                placeholder="Amount"
+                required>
 
+            <button type="submit">Add</button>
 
-    <form
-        hx-post="/import"
-        hx-vals='js:{month: getSelectedMonth()}'
-        hx-target="#expenses"
-        hx-swap="innerHTML"
-        enctype="multipart/form-data">
+        </form>
 
-        <input
-            type="file"
-            name="file"
-            accept=".csv"
-            required>
+    </div>
 
-        <button type="submit">Import</button>
+    <div class="input-row">
+        <form
+            hx-post="/import"
+            hx-vals='js:{month: getSelectedMonth()}'
+            hx-target="#expenses"
+            hx-swap="innerHTML"
+            enctype="multipart/form-data">
 
-    </form>
+            <input
+                type="file"
+                name="file"
+                accept=".csv"
+                required>
+
+            <button type="submit">Import</button>
+
+        </form>
+    </div>
 
 </div>
 
@@ -95,14 +108,14 @@ function getSelectedMonth() {
 }
 
 function syncInputRowSpacing() {
-    const inputRow = document.querySelector(".input-row");
-    if (!inputRow) {
+    const controls = document.querySelector(".entry-controls");
+    if (!controls) {
         return;
     }
 
     const monthContext = document.querySelector("#expenses #month-context");
     const hasEntries = monthContext?.dataset.hasEntries === "true";
-    inputRow.classList.toggle("has-entries", hasEntries);
+    controls.classList.toggle("has-entries", hasEntries);
 }
 
 document.addEventListener("keydown", function (event) {
@@ -146,6 +159,33 @@ document.body.addEventListener("htmx:afterSwap", function (event) {
 });
 
 syncInputRowSpacing();
+
+const highlightToggle = document.getElementById("highlight-toggle");
+const highlightPreferenceStorageKey = "highlighting-enabled";
+
+function setHighlightingState(isEnabled) {
+    document.body.classList.toggle("highlighting-enabled", isEnabled);
+
+    if (!highlightToggle) {
+        return;
+    }
+
+    highlightToggle.setAttribute("aria-pressed", isEnabled ? "true" : "false");
+    highlightToggle.textContent = isEnabled
+        ? "Disable highlighting"
+        : "Enable highlighting";
+}
+
+if (highlightToggle) {
+    const storedPreference = localStorage.getItem(highlightPreferenceStorageKey) === "true";
+    setHighlightingState(storedPreference);
+
+    highlightToggle.addEventListener("click", function () {
+        const isEnabled = !document.body.classList.contains("highlighting-enabled");
+        setHighlightingState(isEnabled);
+        localStorage.setItem(highlightPreferenceStorageKey, String(isEnabled));
+    });
+}
 </script>
 
 </html>

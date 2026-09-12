@@ -85,18 +85,29 @@ input[type="file"] {
     margin-bottom: 2px;
 }
 
+.entry-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.entry-controls.has-entries {
+    margin-top: 14px;
+}
+
+#expenses:has(#month-context[data-has-entries="true"]) + .entry-controls {
+    margin-top: 14px;
+}
+
 .input-row {
     display: flex;
     align-items: center;
     gap: 30px;
 }
 
-.input-row.has-entries {
-    margin-top: 14px;
-}
-
-#expenses:has(#month-context[data-has-entries="true"]) + .input-row {
-    margin-top: 14px;
+.highlight-toggle {
+    margin-bottom: 2px;
 }
 
 .input-row form {
@@ -109,6 +120,14 @@ input[type="file"] {
 
 .merchant:hover {
     background: #eeeeee;
+}
+
+body.highlighting-enabled .merchant.duplicate-merchant {
+    background: #fff3a6;
+}
+
+body.highlighting-enabled .merchant.low-negative-amount {
+    color: #aaa;
 }
 
 .amount {
@@ -443,4 +462,8 @@ html[data-theme="dark"] .month-total-positive {
 
 html[data-theme="dark"] .month-total-negative {
     color: #ffb3b3;
+}
+
+html[data-theme="dark"] body.highlighting-enabled .merchant.duplicate-merchant {
+    background: #6f5f14;
 }
