@@ -1,28 +1,126 @@
-<div class="month-selector">
-    <div
-        id="month-context"
-        data-selected-month="{{.SelectedMonth}}"
-        data-has-entries="{{.HasEntries}}"
-        style="display: none;">
+<div class="expenses-layout">
+    <div class="expenses-main-pane">
+        {{range .Groups}}
+
+        <div class="category-group">
+
+            <div
+                class="category-title{{if not (canRenameCategory .Category)}} category-title-locked{{end}}"
+                {{if canRenameCategory .Category}}
+                hx-get="/category-group/edit?category={{.Category}}&month={{$.SelectedMonth}}"
+                hx-target="this"
+                hx-swap="outerHTML"
+                {{end}}>
+
+                === {{categoryLabel .Category}} ({{printf "%.2f" .Total}}) ===
+
+            </div>
+
+            {{range .Expenses}}
+
+            <div class="expense">
+
+                <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
+
+                <span
+                    class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}"
+                    data-edit-type="merchant"
+                    data-edit-id="{{.ID}}"
+                    data-month="{{$.SelectedMonth}}"
+                    title="{{.Merchant}}">
+
+                    {{if .Alias}}
+                        {{.Alias}}
+                    {{else}}
+                        {{.Merchant}}
+                    {{end}}
+
+                </span>
+
+                {{if isNegative .Amount}}
+                    <span class="amount negative">
+                        {{printf "%.2f" .Amount}}
+                    </span>
+                {{else}}
+                    <span class="amount positive">
+                        {{printf "%.2f" .Amount}}
+                    </span>
+                {{end}}
+
+                <span
+                    class="editable category"
+                    data-edit-type="category"
+                    data-edit-id="{{.ID}}">
+
+                    {{if .Category}}
+                        {{categoryValueLabel .Category}}
+                    {{else}}
+                        ?
+                    {{end}}
+
+                </span>
+
+                <button
+                    class="delete-expense"
+                    type="button"
+                    hx-delete="/expense/delete?id={{.ID}}"
+                    hx-target="#expenses"
+                    hx-swap="innerHTML"
+                    title="Delete expense">
+                    ×
+                </button>
+
+            </div>
+
+            {{end}}
+
+        </div>
+
+        {{else}}
+
+        <p>No expenses for this month.</p>
+
+        {{end}}
     </div>
 
-    {{if .HasPreviousMonth}}
-    <button
-        hx-get="/expenses?month={{.PreviousMonth}}"
-        hx-target="#expenses"
-        hx-swap="innerHTML">
-        &lt;
-    </button>
-    {{else}}
-    <span class="month-nav-placeholder">&lt;</span>
-    {{end}}
+    <aside class="categories-summary-pane">
+        <div
+            id="month-context"
+            data-selected-month="{{.SelectedMonth}}"
+            data-has-entries="{{.HasEntries}}"
+            style="display: none;">
+        </div>
 
-    <div class="month-meta">
-        <span class="month-heading">
-            <span class="current-month">
-                {{.CurrentMonth}}
-            </span>
-            <span class="month-totals">
+        <div class="month-selector">
+            <div class="month-nav-row">
+                {{if .HasPreviousMonth}}
+                <button
+                    hx-get="/expenses?month={{.PreviousMonth}}"
+                    hx-target="#expenses"
+                    hx-swap="innerHTML">
+                    &lt;
+                </button>
+                {{else}}
+                <span class="month-nav-placeholder">&lt;</span>
+                {{end}}
+
+                <span class="current-month">
+                    {{.CurrentMonth}}
+                </span>
+
+                {{if .HasNextMonth}}
+                <button
+                    hx-get="/expenses?month={{.NextMonth}}"
+                    hx-target="#expenses"
+                    hx-swap="innerHTML">
+                    &gt;
+                </button>
+                {{else}}
+                <span class="month-nav-placeholder">&gt;</span>
+                {{end}}
+            </div>
+
+            <div class="month-totals-row">
                 <span class="month-total-positive">
                     + {{printf "%.2f" .PositiveTotal}}
                 </span>
@@ -30,107 +128,80 @@
                 <span class="month-total-negative">
                     - {{printf "%.2f" (abs .NegativeTotal)}}
                 </span>
+            </div>
+
+            <div class="latest-entry-date">
+                {{if .LatestEntryDate}}
+                    latest entry: {{.LatestEntryDate}}
+                {{else}}
+                    latest entry: -
+                {{end}}
+            </div>
+        </div>
+
+        {{range .Groups}}
+        <div class="categories-summary-entry">
+            <span class="categories-summary-category">
+                {{categoryLabel .Category}}
             </span>
-        </span>
 
-        {{if .LatestEntryDate}}
-        <span class="latest-entry-date" style="color: #aaa;">
-            latest entry: {{.LatestEntryDate}}
-        </span>
-        {{end}}
-    </div>
-
-    {{if .HasNextMonth}}
-    <button
-        hx-get="/expenses?month={{.NextMonth}}"
-        hx-target="#expenses"
-        hx-swap="innerHTML">
-        &gt;
-    </button>
-    {{else}}
-    <span class="month-nav-placeholder">&gt;</span>
-    {{end}}
-
-</div>
-
-{{range .Groups}}
-
-<div class="category-group">
-
-    <div
-        class="category-title{{if not (canRenameCategory .Category)}} category-title-locked{{end}}"
-        {{if canRenameCategory .Category}}
-        hx-get="/category-group/edit?category={{.Category}}&month={{$.SelectedMonth}}"
-        hx-target="this"
-        hx-swap="outerHTML"
-        {{end}}>
-
-        === {{categoryLabel .Category}} ({{printf "%.2f" .Total}}) ===
-
-    </div>
-
-    {{range .Expenses}}
-
-    <div class="expense">
-
-        <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
-
-        <span
-            class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}"
-            data-edit-type="merchant"
-            data-edit-id="{{.ID}}"
-            data-month="{{$.SelectedMonth}}"
-            title="{{.Merchant}}">
-
-            {{if .Alias}}
-                {{.Alias}}
-            {{else}}
-                {{.Merchant}}
-            {{end}}
-
-        </span>
-
-        {{if isNegative .Amount}}
-            <span class="amount negative">
-                {{printf "%.2f" .Amount}}
+            <span class="categories-summary-total{{if isNegative .Total}} negative{{else}} positive{{end}}">
+                {{printf "%.2f" .Total}}
             </span>
-        {{else}}
-            <span class="amount positive">
-                {{printf "%.2f" .Amount}}
-            </span>
+        </div>
         {{end}}
 
-        <span
-            class="editable category"
-            data-edit-type="category"
-            data-edit-id="{{.ID}}">
+        <div class="entry-controls">
+            <button
+                type="button"
+                id="highlight-toggle"
+                class="highlight-toggle"
+                aria-pressed="false">
+                Enable highlighting
+            </button>
 
-            {{if .Category}}
-                {{.Category}}
-            {{else}}
-                uncategorized
-            {{end}}
+            <div class="input-row">
+                <form
+                    hx-post="/expenses"
+                    hx-vals='js:{month: getSelectedMonth()}'
+                    hx-target="#expenses"
+                    hx-swap="innerHTML">
 
-        </span>
+                    <input
+                        name="merchant"
+                        placeholder="Merchant"
+                        required>
 
-        <button
-            class="delete-expense"
-            type="button"
-            hx-delete="/expense/delete?id={{.ID}}"
-            hx-target="#expenses"
-            hx-swap="innerHTML"
-            title="Delete expense">
-            ×
-        </button>
+                    <input
+                        name="amount"
+                        type="number"
+                        step="0.01"
+                        placeholder="Amount"
+                        required>
 
-    </div>
+                    <button type="submit">Add</button>
+                </form>
+            </div>
 
-    {{end}}
+            <div class="input-row">
+                <form
+                    hx-post="/import"
+                    hx-vals='js:{month: getSelectedMonth()}'
+                    hx-target="#expenses"
+                    hx-swap="innerHTML"
+                    enctype="multipart/form-data">
 
+                    <input
+                        type="file"
+                        name="file"
+                        accept=".csv"
+                        required>
+
+                    <button type="submit">Import</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="app-version">v1.0.0</div>
+    </aside>
 </div>
-
-{{else}}
-
-<p>No expenses for this month.</p>
-
-{{end}}

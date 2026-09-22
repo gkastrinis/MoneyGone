@@ -22,14 +22,26 @@ var templateFuncs = template.FuncMap{
 		return math.Abs(amount)
 	},
 	"categoryLabel": func(category string) string {
-		switch normalizeCategory(category) {
+		normalized := normalizeCategory(category)
+		switch normalized {
 		case specialCategoryBudget:
 			return "budget (⬇)"
-		case specialCategoryExpected:
-			return "expected (⬆)"
+		case specialCategoryRecurring:
+			return "recurring (⬆)"
 		default:
-			return category
+			if normalized == "" || normalized == normalizeCategory(uncategorizedCategory) {
+				return "?"
+			}
+			return strings.TrimSpace(category)
 		}
+	},
+	"categoryValueLabel": func(category string) string {
+		normalized := normalizedSpecialCategory(category)
+		if normalizeCategory(normalized) == "" ||
+			normalizeCategory(normalized) == normalizeCategory(uncategorizedCategory) {
+			return "?"
+		}
+		return normalized
 	},
 	"canRenameCategory": func(category string) bool {
 		return !isSpecialCategory(category)
@@ -37,9 +49,10 @@ var templateFuncs = template.FuncMap{
 }
 
 const (
-	specialCategoryBudget   = "budget"
-	specialCategoryExpected = "expected"
-	uncategorizedCategory   = "Uncategorized"
+	specialCategoryBudget         = "budget"
+	specialCategoryRecurring      = "recurring"
+	legacySpecialCategoryExpected = "expected"
+	uncategorizedCategory         = "Uncategorized"
 )
 
 var (
@@ -54,7 +67,9 @@ var (
 	)
 
 	inlineEditTemplate = template.Must(
-		template.ParseFiles("templates/inline_edit.html"),
+		template.New("inline_edit.html").
+			Funcs(templateFuncs).
+			ParseFiles("templates/inline_edit.html"),
 	)
 
 	categoryGroupEditTemplate = template.Must(
@@ -298,7 +313,7 @@ func findAdjacentNavigableMonths(selectedMonth string, months []string) (string,
 }
 
 func addExpense(w http.ResponseWriter, r *http.Request) {
-	merchant := r.FormValue("merchant")
+	merchant := normalizeMerchantValue(r.FormValue("merchant"))
 	amountString := r.FormValue("amount")
 
 	if merchant == "" {
@@ -448,7 +463,7 @@ func ImportCSV(w http.ResponseWriter, r *http.Request) {
 		// Column 6: ignored
 
 		date := strings.TrimSpace(record[1])
-		merchant := strings.TrimSpace(record[2])
+		merchant := normalizeMerchantValue(record[2])
 		amountString := strings.TrimSpace(record[3])
 
 		if date == "" || merchant == "" || amountString == "" {
@@ -536,7 +551,7 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 
 	ensureCategoryGroup(groups, &order, uncategorizedCategory)
 	ensureCategoryGroup(groups, &order, specialCategoryBudget)
-	ensureCategoryGroup(groups, &order, specialCategoryExpected)
+	ensureCategoryGroup(groups, &order, specialCategoryRecurring)
 
 	result := make([]ExpenseGroup, 0, len(order)+3)
 
@@ -549,15 +564,15 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 		result = append(result, *group)
 	}
 
-	if group, exists := groups[specialCategoryExpected]; exists {
+	if group, exists := groups[specialCategoryRecurring]; exists {
 		result = append(result, *group)
 	}
 
-	// Put starred categories right below budget/expected.
+	// Put starred categories right below budget/recurring.
 	for _, category := range order {
 		if category == uncategorizedCategory ||
 			category == specialCategoryBudget ||
-			category == specialCategoryExpected ||
+			category == specialCategoryRecurring ||
 			!isStarredCategory(category) {
 			continue
 		}
@@ -569,7 +584,7 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 	for _, category := range order {
 		if category == uncategorizedCategory ||
 			category == specialCategoryBudget ||
-			category == specialCategoryExpected ||
+			category == specialCategoryRecurring ||
 			isStarredCategory(category) {
 			continue
 		}
@@ -595,23 +610,32 @@ func canonicalCategory(category string) string {
 		return uncategorizedCategory
 	}
 
-	switch normalizeCategory(trimmed) {
-	case specialCategoryBudget:
-		return specialCategoryBudget
-	case specialCategoryExpected:
-		return specialCategoryExpected
-	default:
-		return trimmed
-	}
+	return normalizedSpecialCategory(trimmed)
 }
 
 func normalizeCategory(category string) string {
 	return strings.ToLower(strings.TrimSpace(category))
 }
 
+func normalizeMerchantValue(merchant string) string {
+	return strings.ToUpper(strings.TrimSpace(merchant))
+}
+
+func normalizedSpecialCategory(category string) string {
+	trimmed := strings.TrimSpace(category)
+	switch normalizeCategory(trimmed) {
+	case specialCategoryBudget:
+		return specialCategoryBudget
+	case specialCategoryRecurring, legacySpecialCategoryExpected:
+		return specialCategoryRecurring
+	default:
+		return trimmed
+	}
+}
+
 func isSpecialCategory(category string) bool {
 	switch normalizeCategory(category) {
-	case specialCategoryBudget, specialCategoryExpected:
+	case specialCategoryBudget, specialCategoryRecurring:
 		return true
 	default:
 		return false
@@ -655,6 +679,7 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		}
 
 		value = strings.TrimSpace(value)
+		value = normalizedSpecialCategory(value)
 
 		categories, err = loadCategories()
 		if err != nil {
@@ -681,9 +706,9 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 
 		override = strings.TrimSpace(override)
 		if override != "" {
-			value = override
+			value = normalizeMerchantValue(override)
 		} else {
-			value = merchant
+			value = normalizeMerchantValue(merchant)
 		}
 	}
 
@@ -728,8 +753,9 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			value = newCategory
+			value = normalizedSpecialCategory(newCategory)
 		}
+		value = normalizedSpecialCategory(value)
 
 		_, err := db.Exec(`
 			UPDATE expenses
@@ -747,6 +773,7 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case "merchant":
+		value = normalizeMerchantValue(value)
 		var original string
 
 		err := db.QueryRow(`
@@ -763,6 +790,8 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 			)
 			return
 		}
+
+		original = normalizeMerchantValue(original)
 
 		if value == "" || value == original {
 			_, err = db.Exec(`
@@ -823,13 +852,13 @@ func loadCategories() ([]string, error) {
 			return nil, err
 		}
 
-		normalized := normalizeCategory(category)
+		normalized := normalizeCategory(normalizedSpecialCategory(category))
 		if _, exists := seen[normalized]; exists {
 			continue
 		}
 		seen[normalized] = struct{}{}
 
-		categories = append(categories, category)
+		categories = append(categories, normalizedSpecialCategory(category))
 	}
 
 	if err := rows.Err(); err != nil {
@@ -839,12 +868,12 @@ func loadCategories() ([]string, error) {
 	if _, exists := seen[specialCategoryBudget]; !exists {
 		categories = append([]string{specialCategoryBudget}, categories...)
 	}
-	if _, exists := seen[specialCategoryExpected]; !exists {
+	if _, exists := seen[specialCategoryRecurring]; !exists {
 		insertAt := 0
 		if len(categories) > 0 && categories[0] == specialCategoryBudget {
 			insertAt = 1
 		}
-		categories = append(categories[:insertAt], append([]string{specialCategoryExpected}, categories[insertAt:]...)...)
+		categories = append(categories[:insertAt], append([]string{specialCategoryRecurring}, categories[insertAt:]...)...)
 	}
 
 	return prioritizeStarredCategories(categories), nil
@@ -864,14 +893,14 @@ func prioritizeStarredCategories(categories []string) []string {
 	}
 
 	for _, category := range categories {
-		if normalizeCategory(category) == specialCategoryExpected {
+		if normalizeCategory(category) == specialCategoryRecurring {
 			prioritized = append(prioritized, category)
 		}
 	}
 
 	for _, category := range categories {
 		if normalizeCategory(category) == specialCategoryBudget ||
-			normalizeCategory(category) == specialCategoryExpected ||
+			normalizeCategory(category) == specialCategoryRecurring ||
 			!isStarredCategory(category) {
 			continue
 		}
@@ -881,7 +910,7 @@ func prioritizeStarredCategories(categories []string) []string {
 
 	for _, category := range categories {
 		if normalizeCategory(category) == specialCategoryBudget ||
-			normalizeCategory(category) == specialCategoryExpected ||
+			normalizeCategory(category) == specialCategoryRecurring ||
 			isStarredCategory(category) {
 			continue
 		}
@@ -920,6 +949,7 @@ func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {
 func SaveCategoryGroup(w http.ResponseWriter, r *http.Request) {
 	oldCategory := strings.TrimSpace(r.FormValue("old_category"))
 	newCategory := strings.TrimSpace(r.FormValue("category"))
+	newCategory = normalizedSpecialCategory(newCategory)
 
 	if oldCategory == "" || newCategory == "" {
 		http.Error(w, "Category cannot be empty", http.StatusBadRequest)

@@ -74,6 +74,38 @@ func InitDB() error {
 	}
 
 	_, err = db.Exec(`
+		UPDATE expenses
+		SET category = ?
+		WHERE category IS NOT NULL
+			AND LOWER(TRIM(category)) = ?
+	`, specialCategoryRecurring, legacySpecialCategoryExpected)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE expenses
+		SET merchant = UPPER(TRIM(merchant))
+		WHERE merchant IS NOT NULL
+			AND TRIM(merchant) != ''
+			AND merchant != UPPER(TRIM(merchant))
+	`)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE expenses
+		SET merchant_alias_override = UPPER(TRIM(merchant_alias_override))
+		WHERE merchant_alias_override IS NOT NULL
+			AND TRIM(merchant_alias_override) != ''
+			AND merchant_alias_override != UPPER(TRIM(merchant_alias_override))
+	`)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
 		DELETE FROM merchant_aliases
 	`)
 	if err != nil {

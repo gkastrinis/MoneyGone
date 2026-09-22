@@ -68,10 +68,58 @@ input[type="file"] {
     margin-top: 10px;
 }
 
+.expenses-layout {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 28px;
+    align-items: start;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.expenses-main-pane {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.categories-summary-pane {
+    flex: 0 0 34ch;
+    border: none;
+    border-left: 1px solid #000000;
+    padding: 10px 12px;
+}
+
+.categories-summary-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12ch;
+    column-gap: 2ch;
+    margin-bottom: 4px;
+}
+
+.categories-summary-category {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.categories-summary-total {
+    text-align: right;
+    font-weight: bold;
+}
+
+.categories-summary-total.negative {
+    color: #a00000;
+}
+
+.categories-summary-total.positive {
+    color: #006b00;
+}
+
 .expense {
     display: grid;
     grid-template-columns: 12ch 30ch 12ch 20ch 3ch;
     column-gap: 2ch;
+    width: max-content;
 
     white-space: nowrap;
 }
@@ -88,16 +136,13 @@ input[type="file"] {
 .entry-controls {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 10px;
-}
-
-.entry-controls.has-entries {
     margin-top: 14px;
 }
 
-#expenses:has(#month-context[data-has-entries="true"]) + .entry-controls {
-    margin-top: 14px;
+.categories-summary-pane .entry-controls {
+    width: 100%;
 }
 
 .input-row {
@@ -112,6 +157,19 @@ input[type="file"] {
 
 .input-row form {
     margin: 0;
+    width: 100%;
+}
+
+.categories-summary-pane .input-row form {
+    display: grid;
+    gap: 6px;
+}
+
+.app-version {
+    margin-top: 24px;
+    font-size: 12px;
+    color: #aaa;
+    text-align: center;
 }
 
 .merchant {
@@ -206,6 +264,10 @@ body.highlighting-enabled .merchant.low-negative-amount {
     cursor: pointer;
 }
 
+.expenses-main-pane .category-group:first-child .category-title {
+    margin-top: 0;
+}
+
 .category-title:hover {
     background: #eeeeee;
 }
@@ -244,10 +306,17 @@ body.highlighting-enabled .merchant.low-negative-amount {
 
 .month-selector {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     margin-bottom: 12px;
     font-family: monospace;
+}
+
+.month-nav-row {
+    display: grid;
+    grid-template-columns: 2ch 1fr 2ch;
+    align-items: center;
 }
 
 .month-selector button {
@@ -257,6 +326,7 @@ body.highlighting-enabled .merchant.low-negative-amount {
     font-size: 18px;
     cursor: pointer;
     padding: 0 4px;
+    text-align: center;
 }
 
 .month-selector button:hover {
@@ -267,27 +337,16 @@ body.highlighting-enabled .merchant.low-negative-amount {
     color: #aaa;
     display: inline-block;
     font-size: 18px;
-    padding: 0 4px;
-}
-
-.current-month {
-    min-width: 10ch;
     text-align: center;
 }
 
-.month-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+.current-month {
+    display: inline-block;
+    text-align: center;
 }
 
-.month-heading {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-}
-
-.month-totals {
+.month-totals-row {
+    text-align: center;
     color: #444;
 }
 
@@ -302,6 +361,7 @@ body.highlighting-enabled .merchant.low-negative-amount {
 .latest-entry-date {
     font-size: 12px;
     color: #aaa;
+    text-align: center;
 }
 
 .expense-date {
@@ -374,7 +434,7 @@ body.highlighting-enabled .merchant.low-negative-amount {
         background: #3a1f26;
     }
 
-    .month-totals {
+    .month-totals-row {
         color: #b8b8b8;
     }
 
@@ -384,6 +444,18 @@ body.highlighting-enabled .merchant.low-negative-amount {
 
     .month-total-negative {
         color: #ffb3b3;
+    }
+
+    .categories-summary-pane {
+        border-left-color: #666666;
+    }
+
+    .categories-summary-total.negative {
+        color: #ffb3b3;
+    }
+
+    .categories-summary-total.positive {
+        color: #b7f5c0;
     }
 }
 
@@ -452,7 +524,7 @@ html[data-theme="dark"] .delete-expense:hover {
     background: #3a1f26;
 }
 
-html[data-theme="dark"] .month-totals {
+html[data-theme="dark"] .month-totals-row {
     color: #b8b8b8;
 }
 
@@ -466,4 +538,16 @@ html[data-theme="dark"] .month-total-negative {
 
 html[data-theme="dark"] body.highlighting-enabled .merchant.duplicate-merchant {
     background: #6f5f14;
+}
+
+html[data-theme="dark"] .categories-summary-pane {
+    border-left-color: #666666;
+}
+
+html[data-theme="dark"] .categories-summary-total.negative {
+    color: #ffb3b3;
+}
+
+html[data-theme="dark"] .categories-summary-total.positive {
+    color: #b7f5c0;
 }

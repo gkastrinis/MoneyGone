@@ -20,10 +20,10 @@
                     this.form.requestSubmit();
                 }
             ">
-            <option value="" {{if not .Value}}selected{{end}}>uncategorized</option>
+            <option value="" {{if not .Value}}selected{{end}}>?</option>
 
             {{range .Categories}}
-                <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{.}}</option>
+                <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
             {{end}}
 
             <option value="__new__">+ Add new category...</option>
