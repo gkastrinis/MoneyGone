@@ -25,12 +25,12 @@ var templateFuncs = template.FuncMap{
 		normalized := normalizeCategory(category)
 		switch normalized {
 		case specialCategoryBudget:
-			return "budget (⬇)"
+			return "⬇ budget"
 		case specialCategoryRecurring:
-			return "recurring (⬆)"
+			return "⬆ recurring"
 		default:
 			if normalized == "" || normalized == normalizeCategory(uncategorizedCategory) {
-				return "?"
+				return "TBD"
 			}
 			return strings.TrimSpace(category)
 		}
@@ -39,7 +39,7 @@ var templateFuncs = template.FuncMap{
 		normalized := normalizedSpecialCategory(category)
 		if normalizeCategory(normalized) == "" ||
 			normalizeCategory(normalized) == normalizeCategory(uncategorizedCategory) {
-			return "?"
+			return "TBD"
 		}
 		return normalized
 	},
@@ -238,7 +238,7 @@ func markDuplicateMerchantsInMonth(expenses []Expense) {
 	counts := make(map[string]int)
 
 	for i := range expenses {
-		key := strings.ToLower(strings.TrimSpace(expenses[i].Merchant))
+		key := duplicateMerchantKey(expenses[i])
 		if key == "" {
 			continue
 		}
@@ -246,9 +246,21 @@ func markDuplicateMerchantsInMonth(expenses []Expense) {
 	}
 
 	for i := range expenses {
-		key := strings.ToLower(strings.TrimSpace(expenses[i].Merchant))
+		key := duplicateMerchantKey(expenses[i])
 		expenses[i].IsDuplicateMerchant = key != "" && counts[key] > 1
 	}
+}
+
+func duplicateMerchantKey(expense Expense) string {
+	merchant := strings.ToLower(strings.TrimSpace(expense.Merchant))
+	if merchant == "" {
+		return ""
+	}
+
+	date := strings.TrimSpace(expense.Date)
+	amount := strconv.FormatFloat(expense.Amount, 'f', 2, 64)
+
+	return merchant + "|" + date + "|" + amount
 }
 
 func loadNavigableMonths(currentMonth string) ([]string, error) {

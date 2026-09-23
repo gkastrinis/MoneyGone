@@ -20,7 +20,7 @@
                     this.form.requestSubmit();
                 }
             ">
-            <option value="" {{if not .Value}}selected{{end}}>?</option>
+            <option value="" {{if not .Value}}selected{{end}}>TBD</option>
 
             {{range .Categories}}
                 <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
