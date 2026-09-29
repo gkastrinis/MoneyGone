@@ -23,7 +23,7 @@
                 <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
 
                 <span
-                    class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}"
+                    class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}{{if .HasDualAlias}} dual-alias{{end}}{{if .IsGlobalAlias}} alias-global{{end}}{{if .IsInstanceAlias}} alias-instance{{end}}"
                     data-edit-type="merchant"
                     data-edit-id="{{.ID}}"
                     data-month="{{$.SelectedMonth}}"
@@ -33,6 +33,14 @@
                         {{.Alias}}
                     {{else}}
                         {{.Merchant}}
+                    {{end}}
+                    {{if .HasDualAlias}}
+                        <span class="dual-alias-indicator" title="Entry alias overrides merchant alias">ⓘ</span>
+                    {{end}}
+                    {{if .IsInstanceAlias}}
+                        <span class="alias-kind-marker alias-kind-instance" title="Entry-specific alias override" hidden>◌</span>
+                    {{else if .IsGlobalAlias}}
+                        <span class="alias-kind-marker alias-kind-global" title="Global merchant alias" hidden>◉</span>
                     {{end}}
 
                 </span>
@@ -104,7 +112,7 @@
                 <span class="month-nav-placeholder">&lt;</span>
                 {{end}}
 
-                <span class="current-month">
+                <span class="current-month {{.MonthToneClass}}">
                     {{.CurrentMonth}}
                 </span>
 
@@ -139,15 +147,22 @@
             </div>
         </div>
 
-        {{range .Groups}}
-        <div class="categories-summary-entry">
-            <span class="categories-summary-category">
-                {{categoryLabel .Category}}
-            </span>
+        {{if .PieChart}}
+        <div class="category-pie">
+            <div
+                class="category-pie-chart"
+                style="background: conic-gradient({{.PieChart.Gradient}});">
+            </div>
 
-            <span class="categories-summary-total{{if isNegative .Total}} negative{{else}} positive{{end}}">
-                {{printf "%.2f" .Total}}
-            </span>
+            <div class="category-pie-legend">
+                {{range .PieChart.Slices}}
+                <div class="category-pie-legend-entry">
+                    <span class="category-pie-swatch" style="background: {{.Color}};"></span>
+                    <span class="category-pie-legend-label">{{categoryLabel .Category}}</span>
+                    <span class="category-pie-legend-share" title="{{printf "%.1f" .Share}}%">{{printf "%.2f" .Total}}</span>
+                </div>
+                {{end}}
+            </div>
         </div>
         {{end}}
 
@@ -168,6 +183,13 @@
                     hx-swap="innerHTML">
 
                     <input
+                        name="date"
+                        placeholder="DD/MM/YYYY"
+                        pattern="\d{2}/\d{2}/\d{4}"
+                        title="Use DD/MM/YYYY"
+                        required>
+
+                    <input
                         name="merchant"
                         placeholder="Merchant"
                         required>
@@ -176,7 +198,7 @@
                         name="amount"
                         type="number"
                         step="0.01"
-                        placeholder="Amount"
+                        placeholder="Amount (€)"
                         required>
 
                     <button type="submit">Add</button>
@@ -202,6 +224,6 @@
             </div>
         </div>
 
-        <div class="app-version">v1.0.0</div>
+        <div class="app-version">v1.0.1</div>
     </aside>
 </div>

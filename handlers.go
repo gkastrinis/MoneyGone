@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/csv"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,38 +24,74 @@ var templateFuncs = template.FuncMap{
 		return math.Abs(amount)
 	},
 	"categoryLabel": func(category string) string {
-		normalized := normalizeCategory(category)
-		switch normalized {
-		case specialCategoryBudget:
-			return "⬇ budget"
-		case specialCategoryRecurring:
-			return "⬆ recurring"
-		default:
-			if normalized == "" || normalized == normalizeCategory(uncategorizedCategory) {
-				return "TBD"
-			}
-			return strings.TrimSpace(category)
+		normalized := normalizedSpecialCategory(category)
+		key := normalizeCategory(normalized)
+		if key == "" || key == normalizeCategory(uncategorizedCategory) {
+			return "TBD"
 		}
+		if isSpecialCategory(key) {
+			return specialCategoryDisplayLabel(key)
+		}
+		return strings.TrimSpace(normalized)
 	},
 	"categoryValueLabel": func(category string) string {
 		normalized := normalizedSpecialCategory(category)
-		if normalizeCategory(normalized) == "" ||
-			normalizeCategory(normalized) == normalizeCategory(uncategorizedCategory) {
+		key := normalizeCategory(normalized)
+		if key == "" || key == normalizeCategory(uncategorizedCategory) {
 			return "TBD"
+		}
+		if isSpecialCategory(key) {
+			return specialCategoryDisplayLabel(key)
 		}
 		return normalized
 	},
 	"canRenameCategory": func(category string) bool {
-		return !isSpecialCategory(category)
+		return true
 	},
 }
 
 const (
-	specialCategoryBudget         = "budget"
-	specialCategoryRecurring      = "recurring"
-	legacySpecialCategoryExpected = "expected"
-	uncategorizedCategory         = "Uncategorized"
+	specialCategoryBudget                = "budget"
+	specialCategoryRecurring             = "recurring"
+	legacySpecialCategoryExpected        = "expected"
+	uncategorizedCategory                = "Uncategorized"
+	settingCategoryLabelBudget           = "category_label_budget"
+	settingCategoryLabelRecurring        = "category_label_recurring"
+	specialCategoryBudgetDefaultLabel    = "⬇ budget"
+	specialCategoryRecurringDefaultLabel = "⬆ recurring"
+	categoryGarbageCollectionTTL         = 24 * time.Hour
+	categoryRecentWindowMonths           = 1
+	categoryRecentLimit                  = 8
+	categoryFrequentLimit                = 8
 )
+
+var pieChartPalette = []string{
+	"#4E79A7",
+	"#F28E2B",
+	"#E15759",
+	"#76B7B2",
+	"#59A14F",
+	"#EDC948",
+	"#B07AA1",
+	"#FF9DA7",
+	"#9C755F",
+	"#BAB0AC",
+}
+
+var (
+	specialCategoryLabelsMu sync.RWMutex
+	specialCategoryLabels   = map[string]string{
+		specialCategoryBudget:    specialCategoryBudgetDefaultLabel,
+		specialCategoryRecurring: specialCategoryRecurringDefaultLabel,
+	}
+)
+
+type categoryPickerData struct {
+	Starred  []string
+	Recent   []string
+	Frequent []string
+	All      []string
+}
 
 var (
 	indexTemplate = template.Must(
@@ -102,7 +140,7 @@ func Expenses(w http.ResponseWriter, r *http.Request) {
 }
 
 func listExpenses(w http.ResponseWriter, r *http.Request) {
-	month := r.URL.Query().Get("month")
+	month := selectedMonthFromRequest(r)
 
 	if month == "" {
 		month = time.Now().Format("2006-01")
@@ -115,10 +153,26 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 			e.id,
 			e.date,
 			e.merchant,
-			COALESCE(NULLIF(TRIM(e.merchant_alias_override), ''), e.merchant),
+			COALESCE(
+				NULLIF(TRIM(e.merchant_alias_override), ''),
+				NULLIF(TRIM(ma.alias), ''),
+				e.merchant
+			),
 			e.amount,
-			COALESCE(e.category, '')
+			COALESCE(e.category, ''),
+			CASE
+				WHEN NULLIF(TRIM(e.merchant_alias_override), '') IS NOT NULL
+				THEN 1
+				ELSE 0
+			END,
+			CASE
+				WHEN NULLIF(TRIM(ma.alias), '') IS NOT NULL
+				THEN 1
+				ELSE 0
+			END
 		FROM expenses e
+		LEFT JOIN merchant_aliases ma
+			ON ma.original = e.merchant
 		WHERE
 			substr(e.date, 7, 4) || '-' ||
 			substr(e.date, 4, 2)
@@ -138,6 +192,8 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 
 	for rows.Next() {
 		var expense Expense
+		var hasInstanceAlias int
+		var hasGlobalAlias int
 
 		if err := rows.Scan(
 			&expense.ID,
@@ -146,10 +202,15 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 			&expense.Alias,
 			&expense.Amount,
 			&expense.Category,
+			&hasInstanceAlias,
+			&hasGlobalAlias,
 		); err != nil {
 			log.Printf("scan expense: %v", err)
 			continue
 		}
+		expense.IsInstanceAlias = hasInstanceAlias == 1
+		expense.IsGlobalAlias = hasGlobalAlias == 1
+		expense.HasDualAlias = expense.IsInstanceAlias && expense.IsGlobalAlias
 
 		expenses = append(expenses, expense)
 	}
@@ -179,9 +240,17 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	previousMonth, nextMonth := findAdjacentNavigableMonths(month, navigableMonths)
+	netTotal := positiveTotal + negativeTotal
+	monthToneClass := "month-net-neutral"
+	if netTotal > 0 {
+		monthToneClass = "month-net-positive"
+	} else if netTotal < 0 {
+		monthToneClass = "month-net-negative"
+	}
 
 	data := ExpensesPageData{
 		CurrentMonth:     t.Format("January 2006"),
+		MonthToneClass:   monthToneClass,
 		SelectedMonth:    month,
 		HasEntries:       len(expenses) > 0,
 		PreviousMonth:    previousMonth,
@@ -192,10 +261,81 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		PositiveTotal:    positiveTotal,
 		NegativeTotal:    negativeTotal,
 		Groups:           groups,
+		PieChart:         buildCategoryPieChart(groups),
 	}
 
 	if err := expensesTemplate.Execute(w, data); err != nil {
 		log.Printf("render expenses: %v", err)
+	}
+}
+
+func buildCategoryPieChart(groups []ExpenseGroup) *PieChartData {
+	if len(groups) == 0 {
+		return nil
+	}
+
+	type pieSliceInput struct {
+		category string
+		weight   float64
+	}
+
+	inputs := make([]pieSliceInput, 0, len(groups))
+	var totalWeight float64
+
+	for _, group := range groups {
+		if group.Total >= 0 {
+			continue
+		}
+
+		weight := math.Abs(group.Total)
+		if weight == 0 {
+			continue
+		}
+
+		inputs = append(inputs, pieSliceInput{
+			category: group.Category,
+			weight:   weight,
+		})
+		totalWeight += weight
+	}
+
+	if len(inputs) == 0 || totalWeight == 0 {
+		return nil
+	}
+
+	sort.Slice(inputs, func(i, j int) bool {
+		return inputs[i].weight > inputs[j].weight
+	})
+
+	slices := make([]PieChartSlice, 0, len(inputs))
+	gradientStops := make([]string, 0, len(inputs))
+	startPercent := 0.0
+
+	for i, input := range inputs {
+		share := (input.weight / totalWeight) * 100
+		endPercent := startPercent + share
+		if i == len(inputs)-1 {
+			endPercent = 100
+		}
+
+		color := pieChartPalette[i%len(pieChartPalette)]
+		slices = append(slices, PieChartSlice{
+			Category: input.category,
+			Color:    color,
+			Share:    share,
+			Total:    -input.weight,
+		})
+
+		gradientStops = append(
+			gradientStops,
+			fmt.Sprintf("%s %.4f%% %.4f%%", color, startPercent, endPercent),
+		)
+		startPercent = endPercent
+	}
+
+	return &PieChartData{
+		Gradient: strings.Join(gradientStops, ", "),
+		Slices:   slices,
 	}
 }
 
@@ -325,8 +465,21 @@ func findAdjacentNavigableMonths(selectedMonth string, months []string) (string,
 }
 
 func addExpense(w http.ResponseWriter, r *http.Request) {
+	dateInput := strings.TrimSpace(r.FormValue("date"))
 	merchant := normalizeMerchantValue(r.FormValue("merchant"))
 	amountString := r.FormValue("amount")
+
+	if dateInput == "" {
+		http.Error(w, "Date is required", http.StatusBadRequest)
+		return
+	}
+
+	parsedDate, err := time.Parse("02/01/2006", dateInput)
+	if err != nil {
+		http.Error(w, "Invalid date. Use DD/MM/YYYY", http.StatusBadRequest)
+		return
+	}
+	date := parsedDate.Format("02/01/2006")
 
 	if merchant == "" {
 		http.Error(w, "Merchant is required", http.StatusBadRequest)
@@ -339,15 +492,15 @@ func addExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if amount <= 0 {
-		http.Error(w, "Amount must be greater than zero", http.StatusBadRequest)
+	if amount == 0 {
+		http.Error(w, "Amount cannot be zero", http.StatusBadRequest)
 		return
 	}
 
 	_, err = db.Exec(`
-		INSERT INTO expenses (merchant, amount)
-		VALUES (?, ?)
-	`, merchant, amount)
+		INSERT INTO expenses (date, merchant, amount)
+		VALUES (?, ?, ?)
+	`, date, merchant, amount)
 
 	if err != nil {
 		http.Error(w, "Failed to save expense", http.StatusInternalServerError)
@@ -355,8 +508,23 @@ func addExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after add expense: %v", err)
+		return
+	}
+
 	// Return the updated list.
 	listExpenses(w, r)
+}
+
+func selectedMonthFromRequest(r *http.Request) string {
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
+	if month != "" {
+		return month
+	}
+
+	return strings.TrimSpace(r.FormValue("month"))
 }
 
 func ImportCSV(w http.ResponseWriter, r *http.Request) {
@@ -535,6 +703,12 @@ func ImportCSV(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Imported %d expenses", imported)
 
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after import: %v", err)
+		return
+	}
+
 	// Return updated list.
 	listExpenses(w, r)
 }
@@ -654,6 +828,184 @@ func isSpecialCategory(category string) bool {
 	}
 }
 
+func defaultSpecialCategoryLabel(category string) string {
+	switch normalizeCategory(category) {
+	case specialCategoryBudget:
+		return specialCategoryBudgetDefaultLabel
+	case specialCategoryRecurring:
+		return specialCategoryRecurringDefaultLabel
+	default:
+		return ""
+	}
+}
+
+func specialCategorySettingKey(category string) (string, bool) {
+	switch normalizeCategory(category) {
+	case specialCategoryBudget:
+		return settingCategoryLabelBudget, true
+	case specialCategoryRecurring:
+		return settingCategoryLabelRecurring, true
+	default:
+		return "", false
+	}
+}
+
+func setSpecialCategoryDisplayLabel(category string, label string) {
+	normalized := normalizeCategory(category)
+	fallback := defaultSpecialCategoryLabel(normalized)
+	trimmed := strings.TrimSpace(label)
+	if trimmed == "" {
+		trimmed = fallback
+	}
+
+	specialCategoryLabelsMu.Lock()
+	specialCategoryLabels[normalized] = trimmed
+	specialCategoryLabelsMu.Unlock()
+}
+
+func specialCategoryDisplayLabel(category string) string {
+	normalized := normalizeCategory(category)
+	fallback := defaultSpecialCategoryLabel(normalized)
+	if fallback == "" {
+		return strings.TrimSpace(category)
+	}
+
+	specialCategoryLabelsMu.RLock()
+	label := strings.TrimSpace(specialCategoryLabels[normalized])
+	specialCategoryLabelsMu.RUnlock()
+
+	if label == "" {
+		return fallback
+	}
+
+	return label
+}
+
+func syncAndGarbageCollectCategories() error {
+	now := time.Now().UTC()
+	nowString := now.Format(time.RFC3339)
+	cutoff := now.Add(-categoryGarbageCollectionTTL).Format(time.RFC3339)
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for _, category := range []string{specialCategoryBudget, specialCategoryRecurring} {
+		_, err := tx.Exec(`
+			INSERT INTO categories (name, is_system, empty_since, created_at, updated_at)
+			VALUES (?, 1, NULL, ?, ?)
+			ON CONFLICT(name) DO UPDATE SET
+				is_system = 1,
+				empty_since = NULL,
+				updated_at = excluded.updated_at
+		`, category, nowString, nowString)
+		if err != nil {
+			return err
+		}
+	}
+
+	rows, err := tx.Query(`
+		SELECT DISTINCT TRIM(category)
+		FROM expenses
+		WHERE category IS NOT NULL
+			AND TRIM(category) != ''
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	referenced := make(map[string]struct{})
+	for rows.Next() {
+		var category string
+		if err := rows.Scan(&category); err != nil {
+			return err
+		}
+
+		normalized := normalizedSpecialCategory(category)
+		key := normalizeCategory(normalized)
+		if key == "" || key == normalizeCategory(uncategorizedCategory) {
+			continue
+		}
+
+		referenced[key] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for category := range referenced {
+		isSystem := 0
+		if isSpecialCategory(category) {
+			isSystem = 1
+		}
+
+		_, err := tx.Exec(`
+			INSERT INTO categories (name, is_system, empty_since, created_at, updated_at)
+			VALUES (?, ?, NULL, ?, ?)
+			ON CONFLICT(name) DO UPDATE SET
+				is_system = CASE
+					WHEN categories.is_system = 1 OR excluded.is_system = 1 THEN 1
+					ELSE 0
+				END,
+				empty_since = NULL,
+				updated_at = excluded.updated_at
+		`, category, isSystem, nowString, nowString)
+		if err != nil {
+			return err
+		}
+	}
+
+	if len(referenced) == 0 {
+		_, err = tx.Exec(`
+			UPDATE categories
+			SET
+				empty_since = COALESCE(empty_since, ?),
+				updated_at = ?
+			WHERE is_system = 0
+		`, nowString, nowString)
+		if err != nil {
+			return err
+		}
+	} else {
+		placeholders := strings.Repeat(",?", len(referenced)-1)
+		query := `
+			UPDATE categories
+			SET
+				empty_since = COALESCE(empty_since, ?),
+				updated_at = ?
+			WHERE is_system = 0
+				AND name NOT IN (?` + placeholders + `)
+		`
+
+		args := make([]any, 0, 2+len(referenced))
+		args = append(args, nowString, nowString)
+		for category := range referenced {
+			args = append(args, category)
+		}
+
+		_, err = tx.Exec(query, args...)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = tx.Exec(`
+		DELETE FROM categories
+		WHERE is_system = 0
+			AND empty_since IS NOT NULL
+			AND empty_since <= ?
+	`, cutoff)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
 func EditField(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	field := r.URL.Query().Get("field")
@@ -672,8 +1024,9 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		value      string
-		categories []string
+		value          string
+		categories     []string
+		categoryPicker *categoryPickerData
 	)
 
 	switch field {
@@ -699,17 +1052,29 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		categoryPicker, err = loadCategoryPicker(month)
+		if err != nil {
+			http.Error(w, "Failed to load category picker", http.StatusInternalServerError)
+			return
+		}
+
 	case "merchant":
 		var (
-			merchant string
-			override string
+			merchant      string
+			override      string
+			merchantAlias string
 		)
 
 		err := db.QueryRow(`
-			SELECT merchant, COALESCE(merchant_alias_override, '')
-			FROM expenses
-			WHERE id = ?
-		`, id).Scan(&merchant, &override)
+			SELECT
+				e.merchant,
+				COALESCE(e.merchant_alias_override, ''),
+				COALESCE(ma.alias, '')
+			FROM expenses e
+			LEFT JOIN merchant_aliases ma
+				ON ma.original = e.merchant
+			WHERE e.id = ?
+		`, id).Scan(&merchant, &override, &merchantAlias)
 
 		if err != nil {
 			http.Error(w, "Expense not found", http.StatusNotFound)
@@ -717,25 +1082,31 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		}
 
 		override = strings.TrimSpace(override)
+		merchantAlias = strings.TrimSpace(merchantAlias)
+
 		if override != "" {
 			value = normalizeMerchantValue(override)
+		} else if merchantAlias != "" {
+			value = normalizeMerchantValue(merchantAlias)
 		} else {
 			value = normalizeMerchantValue(merchant)
 		}
 	}
 
 	data := struct {
-		ID         string
-		Field      string
-		Value      string
-		Categories []string
-		Month      string
+		ID             string
+		Field          string
+		Value          string
+		Categories     []string
+		CategoryPicker *categoryPickerData
+		Month          string
 	}{
-		ID:         id,
-		Field:      field,
-		Value:      value,
-		Categories: categories,
-		Month:      month,
+		ID:             id,
+		Field:          field,
+		Value:          value,
+		Categories:     categories,
+		CategoryPicker: categoryPicker,
+		Month:          month,
 	}
 
 	if err := inlineEditTemplate.Execute(w, data); err != nil {
@@ -784,15 +1155,29 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if err := syncAndGarbageCollectCategories(); err != nil {
+			http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+			log.Printf("sync categories after save field: %v", err)
+			return
+		}
+
 	case "merchant":
+		scope := strings.TrimSpace(r.FormValue("alias_scope"))
+		if scope == "" {
+			scope = "this"
+		}
+
 		value = normalizeMerchantValue(value)
 		var original string
+		var merchantAlias string
 
 		err := db.QueryRow(`
-			SELECT merchant
-			FROM expenses
-			WHERE id = ?
-		`, id).Scan(&original)
+			SELECT e.merchant, COALESCE(ma.alias, '')
+			FROM expenses e
+			LEFT JOIN merchant_aliases ma
+				ON ma.original = e.merchant
+			WHERE e.id = ?
+		`, id).Scan(&original, &merchantAlias)
 
 		if err != nil {
 			http.Error(
@@ -804,19 +1189,50 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 		}
 
 		original = normalizeMerchantValue(original)
+		merchantAlias = normalizeMerchantValue(merchantAlias)
 
-		if value == "" || value == original {
-			_, err = db.Exec(`
-				UPDATE expenses
-				SET merchant_alias_override = NULL
-				WHERE id = ?
-			`, id)
-		} else {
-			_, err = db.Exec(`
-				UPDATE expenses
-				SET merchant_alias_override = ?
-				WHERE id = ?
-			`, value, id)
+		switch scope {
+		case "this":
+			baseline := original
+			if merchantAlias != "" {
+				baseline = merchantAlias
+			}
+
+			if value == "" || value == baseline {
+				_, err = db.Exec(`
+					UPDATE expenses
+					SET merchant_alias_override = NULL
+					WHERE id = ?
+				`, id)
+			} else {
+				_, err = db.Exec(`
+					UPDATE expenses
+					SET merchant_alias_override = ?
+					WHERE id = ?
+				`, value, id)
+			}
+
+		case "all":
+			if value == "" || value == original {
+				_, err = db.Exec(`
+					DELETE FROM merchant_aliases
+					WHERE original = ?
+				`, original)
+			} else {
+				_, err = db.Exec(`
+					INSERT INTO merchant_aliases (original, alias)
+					VALUES (?, ?)
+					ON CONFLICT(original) DO UPDATE SET alias = excluded.alias
+				`, original, value)
+			}
+
+		default:
+			http.Error(
+				w,
+				"Invalid alias scope",
+				http.StatusBadRequest,
+			)
+			return
 		}
 
 		if err != nil {
@@ -826,6 +1242,23 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 				http.StatusInternalServerError,
 			)
 			return
+		}
+
+		if scope == "all" && value == merchantAlias {
+			_, err = db.Exec(`
+				UPDATE expenses
+				SET merchant_alias_override = NULL
+				WHERE merchant = ?
+					AND merchant_alias_override = ?
+			`, original, value)
+			if err != nil {
+				http.Error(
+					w,
+					"Failed to normalize merchant aliases",
+					http.StatusInternalServerError,
+				)
+				return
+			}
 		}
 
 	default:
@@ -838,16 +1271,20 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after group rename: %v", err)
+		return
+	}
+
 	listExpenses(w, r)
 }
 
 func loadCategories() ([]string, error) {
 	rows, err := db.Query(`
-		SELECT DISTINCT TRIM(category)
-		FROM expenses
-		WHERE category IS NOT NULL
-			AND TRIM(category) != ''
-		ORDER BY LOWER(TRIM(category)), TRIM(category)
+		SELECT name
+		FROM categories
+		ORDER BY LOWER(name), name
 	`)
 	if err != nil {
 		return nil, err
@@ -864,13 +1301,14 @@ func loadCategories() ([]string, error) {
 			return nil, err
 		}
 
-		normalized := normalizeCategory(normalizedSpecialCategory(category))
+		normalizedCategory := normalizedSpecialCategory(category)
+		normalized := normalizeCategory(normalizedCategory)
 		if _, exists := seen[normalized]; exists {
 			continue
 		}
 		seen[normalized] = struct{}{}
 
-		categories = append(categories, normalizedSpecialCategory(category))
+		categories = append(categories, normalizedCategory)
 	}
 
 	if err := rows.Err(); err != nil {
@@ -886,6 +1324,192 @@ func loadCategories() ([]string, error) {
 			insertAt = 1
 		}
 		categories = append(categories[:insertAt], append([]string{specialCategoryRecurring}, categories[insertAt:]...)...)
+	}
+
+	return prioritizeStarredCategories(categories), nil
+}
+
+func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
+	allCategories, err := loadCategories()
+	if err != nil {
+		return nil, err
+	}
+
+	starred := make([]string, 0)
+	for _, category := range allCategories {
+		normalized := normalizeCategory(category)
+		if isStarredCategory(category) ||
+			normalized == specialCategoryBudget ||
+			normalized == specialCategoryRecurring {
+			starred = append(starred, category)
+		}
+	}
+	starred = prioritizeStarredCategories(starred)
+
+	recent, err := loadRecentCategories(selectedMonth, categoryRecentWindowMonths, categoryRecentLimit)
+	if err != nil {
+		return nil, err
+	}
+	frequent, err := loadFrequentCategories(categoryFrequentLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := map[string]struct{}{}
+	addSeen := func(categories []string) {
+		for _, category := range categories {
+			seen[normalizeCategory(category)] = struct{}{}
+		}
+	}
+	addSeen(starred)
+
+	filterUnseen := func(categories []string) []string {
+		filtered := make([]string, 0, len(categories))
+		for _, category := range categories {
+			key := normalizeCategory(category)
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			filtered = append(filtered, category)
+		}
+		return filtered
+	}
+
+	recent = filterUnseen(recent)
+	frequent = filterUnseen(frequent)
+
+	allCollapsed := make([]string, 0, len(allCategories))
+	for _, category := range allCategories {
+		if _, exists := seen[normalizeCategory(category)]; exists {
+			continue
+		}
+		allCollapsed = append(allCollapsed, category)
+	}
+
+	return &categoryPickerData{
+		Starred:  starred,
+		Recent:   recent,
+		Frequent: frequent,
+		All:      allCollapsed,
+	}, nil
+}
+
+func loadRecentCategories(selectedMonth string, windowMonths int, limit int) ([]string, error) {
+	baseMonth := time.Now().Format("2006-01")
+	if strings.TrimSpace(selectedMonth) != "" {
+		baseMonth = strings.TrimSpace(selectedMonth)
+	}
+
+	monthTime, err := time.Parse("2006-01", baseMonth)
+	if err != nil {
+		monthTime = time.Now()
+		baseMonth = monthTime.Format("2006-01")
+	}
+
+	startMonth := monthTime.AddDate(0, -windowMonths, 0).Format("2006-01")
+	endMonth := baseMonth
+
+	rows, err := db.Query(`
+		SELECT category, max_month
+		FROM (
+			SELECT
+				TRIM(category) AS category,
+				MAX(substr(date, 7, 4) || '-' || substr(date, 4, 2)) AS max_month
+			FROM expenses
+			WHERE category IS NOT NULL
+				AND TRIM(category) != ''
+				AND (substr(date, 7, 4) || '-' || substr(date, 4, 2)) >= ?
+				AND (substr(date, 7, 4) || '-' || substr(date, 4, 2)) <= ?
+			GROUP BY LOWER(TRIM(category)), TRIM(category)
+		)
+		ORDER BY max_month DESC, LOWER(category), category
+		LIMIT ?
+	`, startMonth, endMonth, limit*3)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	categories := make([]string, 0, limit)
+	seen := map[string]struct{}{}
+	for rows.Next() {
+		var category string
+		var maxMonth string
+
+		if err := rows.Scan(&category, &maxMonth); err != nil {
+			return nil, err
+		}
+
+		normalized := normalizedSpecialCategory(strings.TrimSpace(category))
+		key := normalizeCategory(normalized)
+		if key == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		categories = append(categories, normalized)
+		if len(categories) >= limit {
+			break
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return prioritizeStarredCategories(categories), nil
+}
+
+func loadFrequentCategories(limit int) ([]string, error) {
+	rows, err := db.Query(`
+		SELECT category, cnt
+		FROM (
+			SELECT
+				TRIM(category) AS category,
+				COUNT(*) AS cnt
+			FROM expenses
+			WHERE category IS NOT NULL
+				AND TRIM(category) != ''
+			GROUP BY LOWER(TRIM(category)), TRIM(category)
+		)
+		ORDER BY cnt DESC, LOWER(category), category
+		LIMIT ?
+	`, limit*3)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	categories := make([]string, 0, limit)
+	seen := map[string]struct{}{}
+	for rows.Next() {
+		var category string
+		var count int
+
+		if err := rows.Scan(&category, &count); err != nil {
+			return nil, err
+		}
+
+		normalized := normalizedSpecialCategory(strings.TrimSpace(category))
+		key := normalizeCategory(normalized)
+		if key == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		categories = append(categories, normalized)
+		if len(categories) >= limit {
+			break
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	return prioritizeStarredCategories(categories), nil
@@ -938,19 +1562,27 @@ func isStarredCategory(category string) bool {
 }
 
 func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {
-	category := r.URL.Query().Get("category")
+	category := strings.TrimSpace(r.URL.Query().Get("category"))
 	month := strings.TrimSpace(r.URL.Query().Get("month"))
-	if isSpecialCategory(category) {
-		http.Error(w, "Category is not renamable", http.StatusForbidden)
+
+	if category == "" {
+		http.Error(w, "Missing category", http.StatusBadRequest)
 		return
 	}
 
+	displayCategory := category
+	if isSpecialCategory(category) {
+		displayCategory = specialCategoryDisplayLabel(category)
+	}
+
 	data := struct {
-		Category string
-		Month    string
+		OldCategory string
+		Category    string
+		Month       string
 	}{
-		Category: category,
-		Month:    month,
+		OldCategory: category,
+		Category:    displayCategory,
+		Month:       month,
 	}
 
 	if err := categoryGroupEditTemplate.Execute(w, data); err != nil {
@@ -961,7 +1593,6 @@ func EditCategoryGroup(w http.ResponseWriter, r *http.Request) {
 func SaveCategoryGroup(w http.ResponseWriter, r *http.Request) {
 	oldCategory := strings.TrimSpace(r.FormValue("old_category"))
 	newCategory := strings.TrimSpace(r.FormValue("category"))
-	newCategory = normalizedSpecialCategory(newCategory)
 
 	if oldCategory == "" || newCategory == "" {
 		http.Error(w, "Category cannot be empty", http.StatusBadRequest)
@@ -969,12 +1600,32 @@ func SaveCategoryGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isSpecialCategory(oldCategory) {
-		http.Error(w, "Category is not renamable", http.StatusForbidden)
+		settingKey, ok := specialCategorySettingKey(oldCategory)
+		if !ok {
+			http.Error(w, "Invalid special category", http.StatusBadRequest)
+			return
+		}
+
+		_, err := db.Exec(`
+			INSERT INTO app_settings (key, value)
+			VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value
+		`, settingKey, newCategory)
+		if err != nil {
+			http.Error(w, "Failed to rename category", http.StatusInternalServerError)
+			log.Printf("save special category label: %v", err)
+			return
+		}
+
+		setSpecialCategoryDisplayLabel(oldCategory, newCategory)
+		listExpenses(w, r)
 		return
 	}
 
+	newCategory = normalizedSpecialCategory(newCategory)
+
 	// "Uncategorized" represents NULL/empty categories in the UI.
-	if oldCategory == "Uncategorized" {
+	if oldCategory == uncategorizedCategory {
 		_, err := db.Exec(`
 			UPDATE expenses
 			SET category = ?
@@ -1019,6 +1670,12 @@ func DeleteExpense(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("delete expense: %v", err)
 		http.Error(w, "Failed to delete expense", http.StatusInternalServerError)
+		return
+	}
+
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after delete expense: %v", err)
 		return
 	}
 

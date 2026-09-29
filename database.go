@@ -39,6 +39,19 @@ func InitDB() error {
 			original TEXT PRIMARY KEY,
 			alias TEXT NOT NULL
 		);
+
+		CREATE TABLE IF NOT EXISTS app_settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		);
+
+		CREATE TABLE IF NOT EXISTS categories (
+			name TEXT PRIMARY KEY,
+			is_system INTEGER NOT NULL DEFAULT 0,
+			empty_since TEXT,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		);
 	`)
 
 	if err != nil {
@@ -50,26 +63,6 @@ func InitDB() error {
 		ADD COLUMN merchant_alias_override TEXT
 	`)
 	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
-		return err
-	}
-
-	_, err = db.Exec(`
-		UPDATE expenses
-		SET merchant_alias_override = (
-			SELECT ma.alias
-			FROM merchant_aliases ma
-			WHERE ma.original = expenses.merchant
-		)
-		WHERE (merchant_alias_override IS NULL OR TRIM(merchant_alias_override) = '')
-			AND EXISTS (
-				SELECT 1
-				FROM merchant_aliases ma
-				WHERE ma.original = expenses.merchant
-					AND TRIM(ma.alias) != ''
-					AND TRIM(ma.alias) != TRIM(expenses.merchant)
-			)
-	`)
-	if err != nil {
 		return err
 	}
 
@@ -106,9 +99,49 @@ func InitDB() error {
 	}
 
 	_, err = db.Exec(`
-		DELETE FROM merchant_aliases
-	`)
+		INSERT OR IGNORE INTO app_settings (key, value)
+		VALUES
+			(?, ?),
+			(?, ?)
+	`,
+		settingCategoryLabelBudget, specialCategoryBudgetDefaultLabel,
+		settingCategoryLabelRecurring, specialCategoryRecurringDefaultLabel,
+	)
 	if err != nil {
+		return err
+	}
+
+	rows, err := db.Query(`
+		SELECT key, value
+		FROM app_settings
+		WHERE key IN (?, ?)
+	`, settingCategoryLabelBudget, settingCategoryLabelRecurring)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var key string
+		var value string
+
+		if err := rows.Scan(&key, &value); err != nil {
+			return err
+		}
+
+		switch key {
+		case settingCategoryLabelBudget:
+			setSpecialCategoryDisplayLabel(specialCategoryBudget, value)
+		case settingCategoryLabelRecurring:
+			setSpecialCategoryDisplayLabel(specialCategoryRecurring, value)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	if err := syncAndGarbageCollectCategories(); err != nil {
 		return err
 	}
 

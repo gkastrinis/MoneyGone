@@ -1,13 +1,16 @@
 package main
 
 type Expense struct {
-	ID       int
-	Date     string
-	Merchant string
-	Alias    string
+	ID                  int
+	Date                string
+	Merchant            string
+	Alias               string
+	IsGlobalAlias       bool
+	IsInstanceAlias     bool
+	HasDualAlias        bool
 	IsDuplicateMerchant bool
-	Amount   float64
-	Category string
+	Amount              float64
+	Category            string
 }
 
 type ExpenseGroup struct {
@@ -18,6 +21,7 @@ type ExpenseGroup struct {
 
 type ExpensesPageData struct {
 	CurrentMonth     string
+	MonthToneClass   string
 	SelectedMonth    string
 	HasEntries       bool
 	PreviousMonth    string
@@ -28,6 +32,19 @@ type ExpensesPageData struct {
 	PositiveTotal    float64
 	NegativeTotal    float64
 	Groups           []ExpenseGroup
+	PieChart         *PieChartData
+}
+
+type PieChartData struct {
+	Gradient string
+	Slices   []PieChartSlice
+}
+
+type PieChartSlice struct {
+	Category string
+	Color    string
+	Share    float64
+	Total    float64
 }
 
 func (e Expense) IsNegative() bool {

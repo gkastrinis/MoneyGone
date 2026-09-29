@@ -1,5 +1,5 @@
 <form
-    class="inline-edit"
+    class="inline-edit{{if eq .Field "merchant"}} inline-edit-merchant{{end}}"
     hx-post="/save?id={{.ID}}&field={{.Field}}&month={{.Month}}"
     hx-target="#expenses"
     hx-swap="innerHTML">
@@ -10,7 +10,21 @@
             autofocus
             onchange="
                 const isNew = this.value === '__new__';
+                const isShowAll = this.value === '__show_all__';
                 const input = this.form.querySelector('input[name=&quot;new_value&quot;]');
+
+                if (isShowAll) {
+                    this.form.dataset.showAll = 'true';
+                    for (const option of this.options) {
+                        if (option.dataset.all === '1') {
+                            option.hidden = false;
+                        }
+                    }
+                    this.value = '';
+                    this.focus();
+                    return;
+                }
+
                 input.style.display = isNew ? 'inline-block' : 'none';
                 input.disabled = !isNew;
                 input.required = isNew;
@@ -22,8 +36,43 @@
             ">
             <option value="" {{if not .Value}}selected{{end}}>TBD</option>
 
-            {{range .Categories}}
-                <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
+            {{if .CategoryPicker}}
+                {{if .CategoryPicker.Starred}}
+                    <optgroup label="Starred">
+                        {{range .CategoryPicker.Starred}}
+                            <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
+                        {{end}}
+                    </optgroup>
+                {{end}}
+
+                {{if .CategoryPicker.Recent}}
+                    <optgroup label="Recent">
+                        {{range .CategoryPicker.Recent}}
+                            <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
+                        {{end}}
+                    </optgroup>
+                {{end}}
+
+                {{if .CategoryPicker.Frequent}}
+                    <optgroup label="Frequent">
+                        {{range .CategoryPicker.Frequent}}
+                            <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
+                        {{end}}
+                    </optgroup>
+                {{end}}
+
+                {{if .CategoryPicker.All}}
+                    <option value="__show_all__" data-role="control">Show all categories...</option>
+                    <optgroup label="All">
+                        {{range .CategoryPicker.All}}
+                            <option value="{{.}}" data-all="1" {{if eq $.Value .}}selected{{else}}hidden{{end}}>{{categoryValueLabel .}}</option>
+                        {{end}}
+                    </optgroup>
+                {{end}}
+            {{else}}
+                {{range .Categories}}
+                    <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
+                {{end}}
             {{end}}
 
             <option value="__new__">+ Add new category...</option>
@@ -45,7 +94,8 @@
             autocomplete="off"
             autofocus>
 
-        <button type="submit">Save</button>
+        <button type="submit" name="alias_scope" value="this">this</button>
+        <button type="submit" name="alias_scope" value="all">all</button>
     {{else}}
         <input
             name="value"

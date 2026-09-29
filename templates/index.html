@@ -13,7 +13,7 @@
         rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='80'%3E%F0%9F%92%B8%3C/text%3E%3C/svg%3E">
 
-    <link rel="stylesheet" href="/static/style.css?v=5">
+    <link rel="stylesheet" href="/static/style.css?v=13">
 
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -48,6 +48,45 @@ document.addEventListener("click", function (event) {
 function getSelectedMonth() {
     const monthContext = document.querySelector("#expenses #month-context");
     return monthContext?.dataset.selectedMonth || "";
+}
+
+function formatDDMMYYYY(date) {
+    const day = String(date.getDate()).padStart(2, "0");
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const year = date.getFullYear();
+    return `${day}/${month}/${year}`;
+}
+
+function defaultDateForSelectedMonth() {
+    const selectedMonth = getSelectedMonth();
+    const now = new Date();
+
+    if (!/^\d{4}-\d{2}$/.test(selectedMonth)) {
+        return formatDDMMYYYY(now);
+    }
+
+    const [yearPart, monthPart] = selectedMonth.split("-");
+    const year = Number(yearPart);
+    const month = Number(monthPart);
+
+    if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+        return formatDDMMYYYY(now);
+    }
+
+    const day = now.getDate();
+    const lastDayOfMonth = new Date(year, month, 0).getDate();
+    const clampedDay = Math.min(day, lastDayOfMonth);
+
+    return formatDDMMYYYY(new Date(year, month - 1, clampedDay));
+}
+
+function syncManualDateInputDefault() {
+    const dateInput = document.querySelector("#expenses form[hx-post='/expenses'] input[name='date']");
+    if (!dateInput) {
+        return;
+    }
+
+    dateInput.value = defaultDateForSelectedMonth();
 }
 
 function syncInputRowSpacing() {
@@ -134,6 +173,7 @@ const storedPreference = localStorage.getItem(highlightPreferenceStorageKey) ===
 setHighlightingState(storedPreference);
 bindHighlightToggle();
 syncInputRowSpacing();
+syncManualDateInputDefault();
 
 document.body.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail?.target?.id !== "expenses") {
@@ -141,6 +181,7 @@ document.body.addEventListener("htmx:afterSwap", function (event) {
     }
 
     syncInputRowSpacing();
+    syncManualDateInputDefault();
     setHighlightingState(document.body.classList.contains("highlighting-enabled"));
     bindHighlightToggle();
 });

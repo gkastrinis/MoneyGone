@@ -43,6 +43,16 @@ button {
     padding: 3px 6px;
 }
 
+input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
 select {
     appearance: none;
     -webkit-appearance: none;
@@ -60,8 +70,39 @@ button:hover {
 }
 
 input[type="file"] {
+    border: 1px solid #000000;
+    padding: 0;
+}
+
+input[type="file"]::file-selector-button {
+    font-family: monospace;
+    font-size: 14px;
+    background: #ffffff;
+    color: #000000;
     border: none;
-    padding: 3px 0;
+    border-right: 1px solid #000000;
+    border-radius: 0;
+    padding: 3px 6px;
+    margin-right: 8px;
+    cursor: pointer;
+}
+
+input[type="file"]::-webkit-file-upload-button {
+    font-family: monospace;
+    font-size: 14px;
+    background: #ffffff;
+    color: #000000;
+    border: none;
+    border-right: 1px solid #000000;
+    border-radius: 0;
+    padding: 3px 6px;
+    margin-right: 8px;
+    cursor: pointer;
+}
+
+input[type="file"]::file-selector-button:hover,
+input[type="file"]::-webkit-file-upload-button:hover {
+    background: #eeeeee;
 }
 
 #expenses {
@@ -113,6 +154,52 @@ input[type="file"] {
 
 .categories-summary-total.positive {
     color: #006b00;
+}
+
+.category-pie {
+    margin-top: 12px;
+    margin-bottom: 12px;
+}
+
+.category-pie-title {
+    margin-bottom: 6px;
+}
+
+.category-pie-chart {
+    width: 22ch;
+    height: 22ch;
+    border-radius: 50%;
+    border: 1px solid #000000;
+    margin: 0 auto 8px auto;
+}
+
+.category-pie-legend {
+    display: grid;
+    gap: 3px;
+}
+
+.category-pie-legend-entry {
+    display: grid;
+    grid-template-columns: 2ch minmax(0, 1fr) 10ch;
+    align-items: center;
+    column-gap: 1ch;
+}
+
+.category-pie-swatch {
+    width: 1.2ch;
+    height: 1.2ch;
+    border: 1px solid #000000;
+}
+
+.category-pie-legend-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.category-pie-legend-share {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 .expense {
@@ -188,6 +275,34 @@ body.highlighting-enabled .merchant.low-negative-amount {
     color: #aaa;
 }
 
+.dual-alias-indicator {
+    display: none;
+    margin-left: 1ch;
+    color: #666;
+    cursor: help;
+}
+
+body.highlighting-enabled .merchant.dual-alias {
+    font-weight: bold;
+}
+
+body.highlighting-enabled .merchant.dual-alias .dual-alias-indicator {
+    display: inline;
+}
+
+.alias-kind-marker {
+    display: none;
+    margin-left: 1ch;
+    font-size: 14px;
+    line-height: 1;
+    font-weight: bold;
+    cursor: help;
+}
+
+body.highlighting-enabled .merchant .alias-kind-marker {
+    display: inline-block;
+}
+
 .amount {
     padding: 0 5px;
     font-weight: bold;
@@ -214,6 +329,22 @@ body.highlighting-enabled .merchant.low-negative-amount {
 .inline-edit {
     margin: 0;
     display: inline;
+}
+
+.inline-edit-merchant {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5ch;
+    white-space: nowrap;
+}
+
+.inline-edit-merchant input[name="value"] {
+    width: 20ch;
+    min-width: 0;
+}
+
+.inline-edit-merchant button {
+    padding: 2px 4px;
 }
 
 .inline-edit input {
@@ -345,6 +476,14 @@ body.highlighting-enabled .merchant.low-negative-amount {
     text-align: center;
 }
 
+.current-month.month-net-positive {
+    color: #006b00;
+}
+
+.current-month.month-net-negative {
+    color: #a00000;
+}
+
 .month-totals-row {
     text-align: center;
     color: #444;
@@ -384,6 +523,13 @@ body.highlighting-enabled .merchant.low-negative-amount {
         background: #1a1a1a;
         color: #e6e6e6;
         border-color: #666666;
+    }
+
+    input[type="file"]::file-selector-button,
+    input[type="file"]::-webkit-file-upload-button {
+        background: #1a1a1a;
+        color: #e6e6e6;
+        border-right-color: #666666;
     }
 
     button:hover,
@@ -457,6 +603,14 @@ body.highlighting-enabled .merchant.low-negative-amount {
     .categories-summary-total.positive {
         color: #b7f5c0;
     }
+
+    .category-pie-chart {
+        border-color: #666666;
+    }
+
+    .category-pie-swatch {
+        border-color: #666666;
+    }
 }
 
 html[data-theme="dark"] {
@@ -474,6 +628,13 @@ html[data-theme="dark"] button {
     background: #1a1a1a;
     color: #e6e6e6;
     border-color: #666666;
+}
+
+html[data-theme="dark"] input[type="file"]::file-selector-button,
+html[data-theme="dark"] input[type="file"]::-webkit-file-upload-button {
+    background: #1a1a1a;
+    color: #e6e6e6;
+    border-right-color: #666666;
 }
 
 html[data-theme="dark"] button:hover,
@@ -536,8 +697,20 @@ html[data-theme="dark"] .month-total-negative {
     color: #ffb3b3;
 }
 
+html[data-theme="dark"] .current-month.month-net-positive {
+    color: #b7f5c0;
+}
+
+html[data-theme="dark"] .current-month.month-net-negative {
+    color: #ffb3b3;
+}
+
 html[data-theme="dark"] body.highlighting-enabled .merchant.duplicate-merchant {
     background: #6f5f14;
+}
+
+html[data-theme="dark"] .dual-alias-indicator {
+    color: #aaa;
 }
 
 html[data-theme="dark"] .categories-summary-pane {
@@ -550,4 +723,12 @@ html[data-theme="dark"] .categories-summary-total.negative {
 
 html[data-theme="dark"] .categories-summary-total.positive {
     color: #b7f5c0;
+}
+
+html[data-theme="dark"] .category-pie-chart {
+    border-color: #666666;
+}
+
+html[data-theme="dark"] .category-pie-swatch {
+    border-color: #666666;
 }
