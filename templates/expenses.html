@@ -63,7 +63,7 @@
                     {{if .Category}}
                         {{categoryValueLabel .Category}}
                     {{else}}
-                        TBD
+                        ? TBD
                     {{end}}
 
                 </span>
@@ -71,7 +71,7 @@
                 <button
                     class="delete-expense"
                     type="button"
-                    hx-delete="/expense/delete?id={{.ID}}"
+                    hx-delete="/expense/delete?id={{.ID}}&month={{$.SelectedMonth}}"
                     hx-target="#expenses"
                     hx-swap="innerHTML"
                     title="Delete expense">
@@ -147,34 +147,21 @@
             </div>
         </div>
 
-        {{if .PieChart}}
-        <div class="category-pie">
-            <div
-                class="category-pie-chart"
-                style="background: conic-gradient({{.PieChart.Gradient}});">
-            </div>
-
-            <div class="category-pie-legend">
-                {{range .PieChart.Slices}}
-                <div class="category-pie-legend-entry">
-                    <span class="category-pie-swatch" style="background: {{.Color}};"></span>
-                    <span class="category-pie-legend-label">{{categoryLabel .Category}}</span>
-                    <span class="category-pie-legend-share" title="{{printf "%.1f" .Share}}%">{{printf "%.2f" .Total}}</span>
+        {{if .CategoryBarChart}}
+        <div class="category-bars" aria-label="Spending by category">
+            {{range .CategoryBarChart.Bars}}
+                <div class="category-bar-row">
+                    <span class="category-bar-label" title="{{categoryLabel .Category}}">{{categoryLabel .Category}}</span>
+                    <div class="category-bar-line">
+                        <span class="category-bar-fill" style="width: {{printf "%.2f" .Width}}%; background: {{.Color}};"></span>
+                        <span class="category-bar-amount">{{printf "%.2f" .Total}}</span>
+                    </div>
                 </div>
-                {{end}}
-            </div>
+            {{end}}
         </div>
         {{end}}
 
         <div class="entry-controls">
-            <button
-                type="button"
-                id="highlight-toggle"
-                class="highlight-toggle"
-                aria-pressed="false">
-                Enable highlighting
-            </button>
-
             <div class="input-row">
                 <form
                     hx-post="/expenses"
@@ -224,6 +211,6 @@
             </div>
         </div>
 
-        <div class="app-version">v1.0.1</div>
+        <div class="app-version">v1.1.0</div>
     </aside>
 </div>

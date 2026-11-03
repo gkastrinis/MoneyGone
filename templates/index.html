@@ -13,7 +13,7 @@
         rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='80'%3E%F0%9F%92%B8%3C/text%3E%3C/svg%3E">
 
-    <link rel="stylesheet" href="/static/style.css?v=13">
+    <link rel="stylesheet" href="/static/style.css?v=16">
 
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -42,6 +42,24 @@ document.addEventListener("click", function (event) {
     htmx.ajax("GET", `/edit?id=${id}&field=${type}&month=${encodeURIComponent(month)}`, {
         target: field,
         swap: "outerHTML"
+    }).then(() => {
+        if (type !== "category") {
+            return;
+        }
+
+        const select = document.querySelector(`select[name="value"]`);
+        if (!select) {
+            return;
+        }
+
+        select.focus();
+        if (typeof select.showPicker === "function") {
+            try {
+                select.showPicker();
+            } catch (_) {
+                // The browser may not preserve the click activation across the request.
+            }
+        }
     });
 });
 
@@ -134,44 +152,6 @@ function syncSystemTheme() {
 syncSystemTheme();
 darkModeQuery.addEventListener("change", syncSystemTheme);
 
-const highlightPreferenceStorageKey = "highlighting-enabled";
-
-function getHighlightToggle() {
-    return document.getElementById("highlight-toggle");
-}
-
-function setHighlightingState(isEnabled) {
-    document.body.classList.toggle("highlighting-enabled", isEnabled);
-
-    const highlightToggle = getHighlightToggle();
-    if (!highlightToggle) {
-        return;
-    }
-
-    highlightToggle.setAttribute("aria-pressed", isEnabled ? "true" : "false");
-    highlightToggle.textContent = isEnabled
-        ? "Disable highlighting"
-        : "Enable highlighting";
-}
-
-function bindHighlightToggle() {
-    const highlightToggle = getHighlightToggle();
-    if (!highlightToggle || highlightToggle.dataset.bound === "true") {
-        return;
-    }
-
-    highlightToggle.dataset.bound = "true";
-
-    highlightToggle.addEventListener("click", function () {
-        const isEnabled = !document.body.classList.contains("highlighting-enabled");
-        setHighlightingState(isEnabled);
-        localStorage.setItem(highlightPreferenceStorageKey, String(isEnabled));
-    });
-}
-
-const storedPreference = localStorage.getItem(highlightPreferenceStorageKey) === "true";
-setHighlightingState(storedPreference);
-bindHighlightToggle();
 syncInputRowSpacing();
 syncManualDateInputDefault();
 
@@ -182,8 +162,6 @@ document.body.addEventListener("htmx:afterSwap", function (event) {
 
     syncInputRowSpacing();
     syncManualDateInputDefault();
-    setHighlightingState(document.body.classList.contains("highlighting-enabled"));
-    bindHighlightToggle();
 });
 </script>
 

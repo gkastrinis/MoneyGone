@@ -32,18 +32,17 @@ type ExpensesPageData struct {
 	PositiveTotal    float64
 	NegativeTotal    float64
 	Groups           []ExpenseGroup
-	PieChart         *PieChartData
+	CategoryBarChart *CategoryBarChartData
 }
 
-type PieChartData struct {
-	Gradient string
-	Slices   []PieChartSlice
+type CategoryBarChartData struct {
+	Bars []CategoryBar
 }
 
-type PieChartSlice struct {
+type CategoryBar struct {
 	Category string
 	Color    string
-	Share    float64
+	Width    float64
 	Total    float64
 }
 

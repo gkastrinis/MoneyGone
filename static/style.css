@@ -156,49 +156,45 @@ input[type="file"]::-webkit-file-upload-button:hover {
     color: #006b00;
 }
 
-.category-pie {
+.category-bars {
     margin-top: 12px;
     margin-bottom: 12px;
-}
-
-.category-pie-title {
-    margin-bottom: 6px;
-}
-
-.category-pie-chart {
-    width: 22ch;
-    height: 22ch;
-    border-radius: 50%;
-    border: 1px solid #000000;
-    margin: 0 auto 8px auto;
-}
-
-.category-pie-legend {
     display: grid;
-    gap: 3px;
+    gap: 6px;
 }
 
-.category-pie-legend-entry {
+.category-bar-row {
     display: grid;
-    grid-template-columns: 2ch minmax(0, 1fr) 10ch;
+    grid-template-columns: minmax(8ch, 11ch) minmax(0, 1fr);
     align-items: center;
-    column-gap: 1ch;
+    column-gap: 8px;
 }
 
-.category-pie-swatch {
-    width: 1.2ch;
-    height: 1.2ch;
-    border: 1px solid #000000;
-}
-
-.category-pie-legend-label {
+.category-bar-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.category-pie-legend-share {
-    text-align: right;
+.category-bar-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.category-bar-fill {
+    display: block;
+    flex: 0 0 auto;
+    height: 12px;
+    min-width: 3px;
+    border: 1px solid #000000;
+    box-sizing: border-box;
+}
+
+.category-bar-amount {
+    flex: 0 0 auto;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 
@@ -238,10 +234,6 @@ input[type="file"]::-webkit-file-upload-button:hover {
     gap: 30px;
 }
 
-.highlight-toggle {
-    margin-bottom: 2px;
-}
-
 .input-row form {
     margin: 0;
     width: 100%;
@@ -267,11 +259,11 @@ input[type="file"]::-webkit-file-upload-button:hover {
     background: #eeeeee;
 }
 
-body.highlighting-enabled .merchant.duplicate-merchant {
+.merchant.duplicate-merchant {
     background: #fff3a6;
 }
 
-body.highlighting-enabled .merchant.low-negative-amount {
+.merchant.low-negative-amount {
     color: #aaa;
 }
 
@@ -282,11 +274,11 @@ body.highlighting-enabled .merchant.low-negative-amount {
     cursor: help;
 }
 
-body.highlighting-enabled .merchant.dual-alias {
+.merchant.dual-alias {
     font-weight: bold;
 }
 
-body.highlighting-enabled .merchant.dual-alias .dual-alias-indicator {
+.merchant.dual-alias .dual-alias-indicator {
     display: inline;
 }
 
@@ -299,7 +291,7 @@ body.highlighting-enabled .merchant.dual-alias .dual-alias-indicator {
     cursor: help;
 }
 
-body.highlighting-enabled .merchant .alias-kind-marker {
+.merchant .alias-kind-marker {
     display: inline-block;
 }
 
@@ -338,6 +330,27 @@ body.highlighting-enabled .merchant .alias-kind-marker {
     white-space: nowrap;
 }
 
+.inline-edit-category {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+}
+
+.inline-edit-category select {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+}
+
+.inline-edit-category input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
 .inline-edit-merchant input[name="value"] {
     width: 20ch;
     min-width: 0;
@@ -365,9 +378,9 @@ body.highlighting-enabled .merchant .alias-kind-marker {
     color: #000 !important;
     box-shadow: none !important;
     outline: none;
-    -webkit-appearance: none !important;
-    -moz-appearance: none !important;
-    appearance: none !important;
+    -webkit-appearance: auto !important;
+    -moz-appearance: auto !important;
+    appearance: auto !important;
 }
 
 .inline-edit select:focus {
@@ -604,11 +617,7 @@ body.highlighting-enabled .merchant .alias-kind-marker {
         color: #b7f5c0;
     }
 
-    .category-pie-chart {
-        border-color: #666666;
-    }
-
-    .category-pie-swatch {
+    .category-bar-fill {
         border-color: #666666;
     }
 }
@@ -705,7 +714,7 @@ html[data-theme="dark"] .current-month.month-net-negative {
     color: #ffb3b3;
 }
 
-html[data-theme="dark"] body.highlighting-enabled .merchant.duplicate-merchant {
+html[data-theme="dark"] .merchant.duplicate-merchant {
     background: #6f5f14;
 }
 
@@ -725,10 +734,6 @@ html[data-theme="dark"] .categories-summary-total.positive {
     color: #b7f5c0;
 }
 
-html[data-theme="dark"] .category-pie-chart {
-    border-color: #666666;
-}
-
-html[data-theme="dark"] .category-pie-swatch {
+html[data-theme="dark"] .category-bar-fill {
     border-color: #666666;
 }

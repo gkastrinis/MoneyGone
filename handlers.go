@@ -2,8 +2,8 @@ package main
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/csv"
-	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -27,7 +27,7 @@ var templateFuncs = template.FuncMap{
 		normalized := normalizedSpecialCategory(category)
 		key := normalizeCategory(normalized)
 		if key == "" || key == normalizeCategory(uncategorizedCategory) {
-			return "TBD"
+			return "? TBD"
 		}
 		if isSpecialCategory(key) {
 			return specialCategoryDisplayLabel(key)
@@ -38,7 +38,7 @@ var templateFuncs = template.FuncMap{
 		normalized := normalizedSpecialCategory(category)
 		key := normalizeCategory(normalized)
 		if key == "" || key == normalizeCategory(uncategorizedCategory) {
-			return "TBD"
+			return "? TBD"
 		}
 		if isSpecialCategory(key) {
 			return specialCategoryDisplayLabel(key)
@@ -51,18 +51,15 @@ var templateFuncs = template.FuncMap{
 }
 
 const (
-	specialCategoryBudget                = "budget"
-	specialCategoryRecurring             = "recurring"
-	legacySpecialCategoryExpected        = "expected"
-	uncategorizedCategory                = "Uncategorized"
-	settingCategoryLabelBudget           = "category_label_budget"
-	settingCategoryLabelRecurring        = "category_label_recurring"
-	specialCategoryBudgetDefaultLabel    = "⬇ budget"
-	specialCategoryRecurringDefaultLabel = "⬆ recurring"
-	categoryGarbageCollectionTTL         = 24 * time.Hour
-	categoryRecentWindowMonths           = 1
-	categoryRecentLimit                  = 8
-	categoryFrequentLimit                = 8
+	specialCategoryBudget             = "budget"
+	legacySpecialCategoryExpected     = "expected"
+	uncategorizedCategory             = "Uncategorized"
+	settingCategoryLabelBudget        = "category_label_budget"
+	specialCategoryBudgetDefaultLabel = "⬇ budget"
+	categoryGarbageCollectionTTL      = 24 * time.Hour
+	categoryRecentWindowMonths        = 1
+	categoryRecentLimit               = 8
+	categoryFrequentLimit             = 8
 )
 
 var pieChartPalette = []string{
@@ -81,16 +78,12 @@ var pieChartPalette = []string{
 var (
 	specialCategoryLabelsMu sync.RWMutex
 	specialCategoryLabels   = map[string]string{
-		specialCategoryBudget:    specialCategoryBudgetDefaultLabel,
-		specialCategoryRecurring: specialCategoryRecurringDefaultLabel,
+		specialCategoryBudget: specialCategoryBudgetDefaultLabel,
 	}
 )
 
 type categoryPickerData struct {
-	Starred  []string
-	Recent   []string
-	Frequent []string
-	All      []string
+	Categories []string
 }
 
 var (
@@ -261,7 +254,7 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		PositiveTotal:    positiveTotal,
 		NegativeTotal:    negativeTotal,
 		Groups:           groups,
-		PieChart:         buildCategoryPieChart(groups),
+		CategoryBarChart: buildCategoryBarChart(groups),
 	}
 
 	if err := expensesTemplate.Execute(w, data); err != nil {
@@ -269,18 +262,18 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func buildCategoryPieChart(groups []ExpenseGroup) *PieChartData {
+func buildCategoryBarChart(groups []ExpenseGroup) *CategoryBarChartData {
 	if len(groups) == 0 {
 		return nil
 	}
 
-	type pieSliceInput struct {
+	type categoryBarInput struct {
 		category string
 		weight   float64
 	}
 
-	inputs := make([]pieSliceInput, 0, len(groups))
-	var totalWeight float64
+	inputs := make([]categoryBarInput, 0, len(groups))
+	var maxWeight float64
 
 	for _, group := range groups {
 		if group.Total >= 0 {
@@ -292,14 +285,16 @@ func buildCategoryPieChart(groups []ExpenseGroup) *PieChartData {
 			continue
 		}
 
-		inputs = append(inputs, pieSliceInput{
+		inputs = append(inputs, categoryBarInput{
 			category: group.Category,
 			weight:   weight,
 		})
-		totalWeight += weight
+		if weight > maxWeight {
+			maxWeight = weight
+		}
 	}
 
-	if len(inputs) == 0 || totalWeight == 0 {
+	if len(inputs) == 0 || maxWeight == 0 {
 		return nil
 	}
 
@@ -307,36 +302,19 @@ func buildCategoryPieChart(groups []ExpenseGroup) *PieChartData {
 		return inputs[i].weight > inputs[j].weight
 	})
 
-	slices := make([]PieChartSlice, 0, len(inputs))
-	gradientStops := make([]string, 0, len(inputs))
-	startPercent := 0.0
-
+	bars := make([]CategoryBar, 0, len(inputs))
 	for i, input := range inputs {
-		share := (input.weight / totalWeight) * 100
-		endPercent := startPercent + share
-		if i == len(inputs)-1 {
-			endPercent = 100
-		}
-
 		color := pieChartPalette[i%len(pieChartPalette)]
-		slices = append(slices, PieChartSlice{
+		bars = append(bars, CategoryBar{
 			Category: input.category,
 			Color:    color,
-			Share:    share,
+			// Reserve room for the amount label after the bar.
+			Width: (input.weight / maxWeight) * 58,
 			Total:    -input.weight,
 		})
-
-		gradientStops = append(
-			gradientStops,
-			fmt.Sprintf("%s %.4f%% %.4f%%", color, startPercent, endPercent),
-		)
-		startPercent = endPercent
 	}
 
-	return &PieChartData{
-		Gradient: strings.Join(gradientStops, ", "),
-		Slices:   slices,
-	}
+	return &CategoryBarChartData{Bars: bars}
 }
 
 func latestDateInMonth(expenses []Expense) string {
@@ -737,7 +715,6 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 
 	ensureCategoryGroup(groups, &order, uncategorizedCategory)
 	ensureCategoryGroup(groups, &order, specialCategoryBudget)
-	ensureCategoryGroup(groups, &order, specialCategoryRecurring)
 
 	result := make([]ExpenseGroup, 0, len(order)+3)
 
@@ -750,15 +727,10 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 		result = append(result, *group)
 	}
 
-	if group, exists := groups[specialCategoryRecurring]; exists {
-		result = append(result, *group)
-	}
-
-	// Put starred categories right below budget/recurring.
+	// Put starred categories right below budget.
 	for _, category := range order {
 		if category == uncategorizedCategory ||
 			category == specialCategoryBudget ||
-			category == specialCategoryRecurring ||
 			!isStarredCategory(category) {
 			continue
 		}
@@ -770,7 +742,6 @@ func GroupExpenses(expenses []Expense) []ExpenseGroup {
 	for _, category := range order {
 		if category == uncategorizedCategory ||
 			category == specialCategoryBudget ||
-			category == specialCategoryRecurring ||
 			isStarredCategory(category) {
 			continue
 		}
@@ -812,8 +783,6 @@ func normalizedSpecialCategory(category string) string {
 	switch normalizeCategory(trimmed) {
 	case specialCategoryBudget:
 		return specialCategoryBudget
-	case specialCategoryRecurring, legacySpecialCategoryExpected:
-		return specialCategoryRecurring
 	default:
 		return trimmed
 	}
@@ -821,7 +790,7 @@ func normalizedSpecialCategory(category string) string {
 
 func isSpecialCategory(category string) bool {
 	switch normalizeCategory(category) {
-	case specialCategoryBudget, specialCategoryRecurring:
+	case specialCategoryBudget:
 		return true
 	default:
 		return false
@@ -832,8 +801,6 @@ func defaultSpecialCategoryLabel(category string) string {
 	switch normalizeCategory(category) {
 	case specialCategoryBudget:
 		return specialCategoryBudgetDefaultLabel
-	case specialCategoryRecurring:
-		return specialCategoryRecurringDefaultLabel
 	default:
 		return ""
 	}
@@ -843,8 +810,6 @@ func specialCategorySettingKey(category string) (string, bool) {
 	switch normalizeCategory(category) {
 	case specialCategoryBudget:
 		return settingCategoryLabelBudget, true
-	case specialCategoryRecurring:
-		return settingCategoryLabelRecurring, true
 	default:
 		return "", false
 	}
@@ -892,7 +857,7 @@ func syncAndGarbageCollectCategories() error {
 	}
 	defer tx.Rollback()
 
-	for _, category := range []string{specialCategoryBudget, specialCategoryRecurring} {
+	for _, category := range []string{specialCategoryBudget} {
 		_, err := tx.Exec(`
 			INSERT INTO categories (name, is_system, empty_since, created_at, updated_at)
 			VALUES (?, 1, NULL, ?, ?)
@@ -1137,6 +1102,25 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 			}
 
 			value = normalizedSpecialCategory(newCategory)
+			// Category identity is case-insensitive. Reuse the spelling already
+			// used by expenses so adding "family" does not create a second
+			// category alongside "Family".
+			var existing string
+			err := db.QueryRow(`
+				SELECT TRIM(category)
+				FROM expenses
+				WHERE category IS NOT NULL
+					AND LOWER(TRIM(category)) = LOWER(?)
+				ORDER BY category
+				LIMIT 1
+			`, value).Scan(&existing)
+			if err == nil {
+				value = normalizedSpecialCategory(existing)
+			} else if err != sql.ErrNoRows {
+				http.Error(w, "Failed to check category", http.StatusInternalServerError)
+				log.Printf("find existing category: %v", err)
+				return
+			}
 		}
 		value = normalizedSpecialCategory(value)
 
@@ -1282,9 +1266,16 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 
 func loadCategories() ([]string, error) {
 	rows, err := db.Query(`
-		SELECT name
-		FROM categories
-		ORDER BY LOWER(name), name
+		SELECT c.name
+		FROM categories c
+		WHERE EXISTS (
+				SELECT 1
+				FROM expenses e
+				WHERE e.category IS NOT NULL
+					AND TRIM(e.category) != ''
+					AND LOWER(TRIM(e.category)) = LOWER(TRIM(c.name))
+			)
+		ORDER BY LOWER(c.name), c.name
 	`)
 	if err != nil {
 		return nil, err
@@ -1315,17 +1306,6 @@ func loadCategories() ([]string, error) {
 		return nil, err
 	}
 
-	if _, exists := seen[specialCategoryBudget]; !exists {
-		categories = append([]string{specialCategoryBudget}, categories...)
-	}
-	if _, exists := seen[specialCategoryRecurring]; !exists {
-		insertAt := 0
-		if len(categories) > 0 && categories[0] == specialCategoryBudget {
-			insertAt = 1
-		}
-		categories = append(categories[:insertAt], append([]string{specialCategoryRecurring}, categories[insertAt:]...)...)
-	}
-
 	return prioritizeStarredCategories(categories), nil
 }
 
@@ -1335,63 +1315,58 @@ func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
 		return nil, err
 	}
 
-	starred := make([]string, 0)
+	categories := []string{specialCategoryBudget}
+	seen := map[string]struct{}{
+		specialCategoryBudget: {},
+	}
 	for _, category := range allCategories {
-		normalized := normalizeCategory(category)
-		if isStarredCategory(category) ||
-			normalized == specialCategoryBudget ||
-			normalized == specialCategoryRecurring {
-			starred = append(starred, category)
-		}
-	}
-	starred = prioritizeStarredCategories(starred)
-
-	recent, err := loadRecentCategories(selectedMonth, categoryRecentWindowMonths, categoryRecentLimit)
-	if err != nil {
-		return nil, err
-	}
-	frequent, err := loadFrequentCategories(categoryFrequentLimit)
-	if err != nil {
-		return nil, err
-	}
-
-	seen := map[string]struct{}{}
-	addSeen := func(categories []string) {
-		for _, category := range categories {
-			seen[normalizeCategory(category)] = struct{}{}
-		}
-	}
-	addSeen(starred)
-
-	filterUnseen := func(categories []string) []string {
-		filtered := make([]string, 0, len(categories))
-		for _, category := range categories {
-			key := normalizeCategory(category)
-			if _, exists := seen[key]; exists {
-				continue
-			}
-			seen[key] = struct{}{}
-			filtered = append(filtered, category)
-		}
-		return filtered
-	}
-
-	recent = filterUnseen(recent)
-	frequent = filterUnseen(frequent)
-
-	allCollapsed := make([]string, 0, len(allCategories))
-	for _, category := range allCategories {
-		if _, exists := seen[normalizeCategory(category)]; exists {
+		if !isStarredCategory(category) {
 			continue
 		}
-		allCollapsed = append(allCollapsed, category)
+		key := normalizeCategory(category)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		categories = append(categories, category)
+	}
+
+	month := strings.TrimSpace(selectedMonth)
+	if _, err := time.Parse("2006-01", month); err != nil {
+		month = time.Now().Format("2006-01")
+	}
+	rows, err := db.Query(`
+		SELECT DISTINCT TRIM(category)
+		FROM expenses
+		WHERE category IS NOT NULL
+			AND TRIM(category) != ''
+			AND substr(date, 7, 4) || '-' || substr(date, 4, 2) = ?
+		ORDER BY LOWER(TRIM(category)), TRIM(category)
+	`, month)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var category string
+		if err := rows.Scan(&category); err != nil {
+			return nil, err
+		}
+		category = normalizedSpecialCategory(category)
+		key := normalizeCategory(category)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		categories = append(categories, category)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	return &categoryPickerData{
-		Starred:  starred,
-		Recent:   recent,
-		Frequent: frequent,
-		All:      allCollapsed,
+		Categories: prioritizeStarredCategories(categories),
 	}, nil
 }
 
@@ -1529,14 +1504,7 @@ func prioritizeStarredCategories(categories []string) []string {
 	}
 
 	for _, category := range categories {
-		if normalizeCategory(category) == specialCategoryRecurring {
-			prioritized = append(prioritized, category)
-		}
-	}
-
-	for _, category := range categories {
 		if normalizeCategory(category) == specialCategoryBudget ||
-			normalizeCategory(category) == specialCategoryRecurring ||
 			!isStarredCategory(category) {
 			continue
 		}
@@ -1546,7 +1514,6 @@ func prioritizeStarredCategories(categories []string) []string {
 
 	for _, category := range categories {
 		if normalizeCategory(category) == specialCategoryBudget ||
-			normalizeCategory(category) == specialCategoryRecurring ||
 			isStarredCategory(category) {
 			continue
 		}

@@ -71,7 +71,16 @@ func InitDB() error {
 		SET category = ?
 		WHERE category IS NOT NULL
 			AND LOWER(TRIM(category)) = ?
-	`, specialCategoryRecurring, legacySpecialCategoryExpected)
+	`, "recurring", legacySpecialCategoryExpected)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE categories
+		SET is_system = 0
+		WHERE LOWER(TRIM(name)) = 'recurring'
+	`)
 	if err != nil {
 		return err
 	}
@@ -101,11 +110,9 @@ func InitDB() error {
 	_, err = db.Exec(`
 		INSERT OR IGNORE INTO app_settings (key, value)
 		VALUES
-			(?, ?),
 			(?, ?)
 	`,
 		settingCategoryLabelBudget, specialCategoryBudgetDefaultLabel,
-		settingCategoryLabelRecurring, specialCategoryRecurringDefaultLabel,
 	)
 	if err != nil {
 		return err
@@ -114,8 +121,8 @@ func InitDB() error {
 	rows, err := db.Query(`
 		SELECT key, value
 		FROM app_settings
-		WHERE key IN (?, ?)
-	`, settingCategoryLabelBudget, settingCategoryLabelRecurring)
+		WHERE key = ?
+	`, settingCategoryLabelBudget)
 	if err != nil {
 		return err
 	}
@@ -132,8 +139,6 @@ func InitDB() error {
 		switch key {
 		case settingCategoryLabelBudget:
 			setSpecialCategoryDisplayLabel(specialCategoryBudget, value)
-		case settingCategoryLabelRecurring:
-			setSpecialCategoryDisplayLabel(specialCategoryRecurring, value)
 		}
 	}
 
