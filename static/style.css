@@ -200,7 +200,7 @@ input[type="file"]::-webkit-file-upload-button:hover {
 
 .expense {
     display: grid;
-    grid-template-columns: 12ch 30ch 12ch 20ch 3ch;
+    grid-template-columns: 12ch 30ch 12ch 14ch 3ch;
     column-gap: 2ch;
     width: max-content;
 
