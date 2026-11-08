@@ -13,7 +13,7 @@
         rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='80'%3E%F0%9F%92%B8%3C/text%3E%3C/svg%3E">
 
-    <link rel="stylesheet" href="/static/style.css?v=16">
+    <link rel="stylesheet" href="/static/style.css?v=20">
 
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -29,6 +29,40 @@
 
 <script>
 document.addEventListener("click", function (event) {
+    const queryToggle = event.target.closest("#query-toggle");
+    if (queryToggle) {
+        const active = queryToggle.getAttribute("aria-pressed") !== "true";
+        queryToggle.setAttribute("aria-pressed", String(active));
+        const total = document.querySelector("#query-total");
+        total.hidden = !active;
+        document.querySelectorAll(".expense").forEach((row) => {
+            row.classList.toggle("query-mode", active);
+            if (active) {
+                row.setAttribute("role", "button");
+                row.setAttribute("tabindex", "0");
+                row.setAttribute("aria-pressed", "false");
+            } else {
+                row.classList.remove("query-selected");
+                row.removeAttribute("role");
+                row.removeAttribute("tabindex");
+                row.removeAttribute("aria-pressed");
+            }
+        });
+        updateQueryTotal();
+        return;
+    }
+
+    const expense = event.target.closest(".expense");
+    if (document.querySelector("#query-toggle[aria-pressed='true']") && expense) {
+        if (event.target.closest("button, a, input, select, textarea")) {
+            return;
+        }
+        const selected = expense.classList.toggle("query-selected");
+        expense.setAttribute("aria-pressed", String(selected));
+        updateQueryTotal();
+        return;
+    }
+
     const field = event.target.closest(".editable");
 
     if (!field) {
@@ -62,6 +96,16 @@ document.addEventListener("click", function (event) {
         }
     });
 });
+
+function updateQueryTotal() {
+    const totalLabel = document.querySelector("#query-total");
+    if (!totalLabel) return;
+
+    const cents = [...document.querySelectorAll(".expense.query-selected")]
+        .reduce((sum, row) => sum + Math.round(Number(row.dataset.queryAmount) * 100), 0);
+    const amount = (cents / 100).toFixed(2);
+    totalLabel.textContent = amount;
+}
 
 function getSelectedMonth() {
     const monthContext = document.querySelector("#expenses #month-context");
@@ -119,6 +163,15 @@ function syncInputRowSpacing() {
 }
 
 document.addEventListener("keydown", function (event) {
+    const expense = event.target.closest(".expense.query-mode");
+    if (expense && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        const selected = expense.classList.toggle("query-selected");
+        expense.setAttribute("aria-pressed", String(selected));
+        updateQueryTotal();
+        return;
+    }
+
     if (event.key !== "Escape") {
         return;
     }

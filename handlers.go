@@ -233,6 +233,14 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	previousMonth, nextMonth := findAdjacentNavigableMonths(month, navigableMonths)
+	daysRemaining := 0
+	if latestEntryDate != "" {
+		latest, parseErr := time.Parse("02/01/2006", latestEntryDate)
+		if parseErr == nil {
+			monthEnd := t.AddDate(0, 1, 0).AddDate(0, 0, -1)
+			daysRemaining = int(monthEnd.Sub(latest).Hours() / 24)
+		}
+	}
 	netTotal := positiveTotal + negativeTotal
 	monthToneClass := "month-net-neutral"
 	if netTotal > 0 {
@@ -242,19 +250,20 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := ExpensesPageData{
-		CurrentMonth:     t.Format("January 2006"),
-		MonthToneClass:   monthToneClass,
-		SelectedMonth:    month,
-		HasEntries:       len(expenses) > 0,
-		PreviousMonth:    previousMonth,
-		HasPreviousMonth: previousMonth != "",
-		NextMonth:        nextMonth,
-		HasNextMonth:     nextMonth != "",
-		LatestEntryDate:  latestEntryDate,
-		PositiveTotal:    positiveTotal,
-		NegativeTotal:    negativeTotal,
-		Groups:           groups,
-		CategoryBarChart: buildCategoryBarChart(groups),
+		CurrentMonth:             t.Format("January 2006"),
+		MonthToneClass:           monthToneClass,
+		SelectedMonth:            month,
+		HasEntries:               len(expenses) > 0,
+		PreviousMonth:            previousMonth,
+		HasPreviousMonth:         previousMonth != "",
+		NextMonth:                nextMonth,
+		HasNextMonth:             nextMonth != "",
+		LatestEntryDate:          latestEntryDate,
+		LatestEntryDaysRemaining: daysRemaining,
+		PositiveTotal:            positiveTotal,
+		NegativeTotal:            negativeTotal,
+		Groups:                   groups,
+		CategoryBarChart:         buildCategoryBarChart(groups),
 	}
 
 	if err := expensesTemplate.Execute(w, data); err != nil {

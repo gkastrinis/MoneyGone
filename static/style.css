@@ -516,6 +516,32 @@ input[type="file"]::-webkit-file-upload-button:hover {
     text-align: center;
 }
 
+.query-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.query-total {
+    font-weight: bold;
+}
+
+#query-toggle[aria-pressed="true"] {
+    background: #fff3a6;
+    border-color: #c49a00;
+    color: #604b00;
+}
+
+.expense.query-mode {
+    cursor: pointer;
+}
+
+.expense.query-selected {
+    background: #fff3a6;
+    outline: 1px solid #c49a00;
+}
+
 .expense-date {
     color: #aaa;
 }
@@ -556,6 +582,17 @@ input[type="file"]::-webkit-file-upload-button:hover {
 
     .expense-header {
         border-bottom-color: #666666;
+    }
+
+    .expense.query-selected {
+        background: #554800;
+        outline-color: #e2c34f;
+    }
+
+    #query-toggle[aria-pressed="true"] {
+        background: #554800;
+        border-color: #e2c34f;
+        color: #fff1a8;
     }
 
     .inline-edit input {

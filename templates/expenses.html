@@ -18,7 +18,7 @@
 
             {{range .Expenses}}
 
-            <div class="expense">
+            <div class="expense" data-query-amount="{{printf "%.2f" .Amount}}">
 
                 <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
 
@@ -140,7 +140,8 @@
 
             <div class="latest-entry-date">
                 {{if .LatestEntryDate}}
-                    latest entry: {{.LatestEntryDate}}
+                    latest entry: {{.LatestEntryDate}}<br>
+                    {{.LatestEntryDaysRemaining}} days remaining
                 {{else}}
                     latest entry: -
                 {{end}}
@@ -160,6 +161,11 @@
             {{end}}
         </div>
         {{end}}
+
+        <div class="query-controls">
+            <button id="query-toggle" type="button" aria-pressed="false">Query</button>
+            <span id="query-total" class="query-total" aria-live="polite" hidden>0.00</span>
+        </div>
 
         <div class="entry-controls">
             <div class="input-row">
@@ -211,6 +217,6 @@
             </div>
         </div>
 
-        <div class="app-version">v1.1.0</div>
+        <div class="app-version">v1.2.0</div>
     </aside>
 </div>

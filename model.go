@@ -20,19 +20,20 @@ type ExpenseGroup struct {
 }
 
 type ExpensesPageData struct {
-	CurrentMonth     string
-	MonthToneClass   string
-	SelectedMonth    string
-	HasEntries       bool
-	PreviousMonth    string
-	HasPreviousMonth bool
-	NextMonth        string
-	HasNextMonth     bool
-	LatestEntryDate  string
-	PositiveTotal    float64
-	NegativeTotal    float64
-	Groups           []ExpenseGroup
-	CategoryBarChart *CategoryBarChartData
+	CurrentMonth             string
+	MonthToneClass           string
+	SelectedMonth            string
+	HasEntries               bool
+	PreviousMonth            string
+	HasPreviousMonth         bool
+	NextMonth                string
+	HasNextMonth             bool
+	LatestEntryDate          string
+	LatestEntryDaysRemaining int
+	PositiveTotal            float64
+	NegativeTotal            float64
+	Groups                   []ExpenseGroup
+	CategoryBarChart         *CategoryBarChartData
 }
 
 type CategoryBarChartData struct {
