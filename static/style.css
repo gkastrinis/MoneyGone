@@ -244,6 +244,22 @@ input[type="file"]::-webkit-file-upload-button:hover {
     gap: 6px;
 }
 
+.categories-summary-pane .input-row form[hx-post="/expenses"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.categories-summary-pane .input-row form[hx-post="/expenses"] input[name="merchant"] {
+    grid-column: 1 / -1;
+}
+
+.categories-summary-pane .input-row form[hx-post="/expenses"] button {
+    grid-column: 1 / -1;
+}
+
+.categories-summary-pane .input-row form[hx-post="/import"] {
+    grid-template-columns: 1fr;
+}
+
 .app-version {
     margin-top: 24px;
     font-size: 12px;
@@ -517,10 +533,15 @@ input[type="file"]::-webkit-file-upload-button:hover {
 }
 
 .query-controls {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     margin-top: 12px;
+}
+
+.query-controls button {
+    width: 100%;
 }
 
 .query-total {
