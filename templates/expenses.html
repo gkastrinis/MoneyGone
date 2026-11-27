@@ -1,5 +1,75 @@
-<div class="expenses-layout">
-    <div class="expenses-main-pane">
+<div class="expenses-page">
+    <header class="dashboard-header">
+        <div class="header-side header-side-left">
+            <div class="header-month-totals">
+                <span class="month-total-positive">+ {{printf "%.2f" .PositiveTotal}}</span>
+                <span class="month-total-negative">− {{printf "%.2f" (abs .NegativeTotal)}}</span>
+            </div>
+        </div>
+        <div class="month-nav-row">
+            {{if .HasPreviousMonth}}
+            <button hx-get="/expenses?month={{.PreviousMonth}}" hx-target="#expenses" hx-swap="innerHTML">&lt;</button>
+            {{else}}<span class="month-nav-placeholder">&lt;</span>{{end}}
+            <span class="current-month {{.MonthToneClass}}">{{.CurrentMonth}}</span>
+            {{if .HasNextMonth}}
+            <button hx-get="/expenses?month={{.NextMonth}}" hx-target="#expenses" hx-swap="innerHTML">&gt;</button>
+            {{else}}<span class="month-nav-placeholder">&gt;</span>{{end}}
+        </div>
+        <div class="header-side header-side-right">
+            <div class="header-latest-entry">
+                {{if .LatestEntryDate}}
+                    <span>Last entry: {{.LatestEntryDate}}</span>
+                    <span>{{.LatestEntryDaysRemaining}} days remaining</span>
+                {{else}}
+                    <span>Last entry: —</span>
+                {{end}}
+            </div>
+        </div>
+    </header>
+
+    <div id="month-context" data-selected-month="{{.SelectedMonth}}" data-has-entries="{{.HasEntries}}" hidden></div>
+
+    <div class="expenses-layout">
+        <aside class="dashboard-left-pane">
+            {{if .CategoryBarChart}}
+            <div class="category-bars" aria-label="Spending by category">
+                {{range .CategoryBarChart.Bars}}
+                    <div class="category-bar-row">
+                        <span class="category-bar-label" title="{{categoryLabel .Category}}">{{categoryLabel .Category}}</span>
+                        <div class="category-bar-line">
+                            <span class="category-bar-fill" style="width: {{printf "%.2f" .Width}}%; background: {{.Color}};"></span>
+                            <span class="category-bar-amount">{{printf "%.2f" .Total}}</span>
+                        </div>
+                    </div>
+                {{end}}
+            </div>
+            {{end}}
+
+            <div class="query-controls">
+                <button id="query-toggle" type="button" aria-pressed="false">Query</button>
+                <span id="query-total" class="query-total" aria-live="polite" hidden>0.00</span>
+            </div>
+
+            <div class="entry-controls">
+                <div class="input-row">
+                    <form hx-post="/expenses" hx-vals='js:{month: getSelectedMonth()}' hx-target="#expenses" hx-swap="innerHTML">
+                        <input name="merchant" placeholder="Merchant" required>
+                        <input name="amount" type="number" step="0.01" placeholder="Amount (€)" required>
+                        <input name="date" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}" title="Use DD/MM/YYYY" required>
+                        <button type="submit">Add</button>
+                    </form>
+                </div>
+                <div class="input-row">
+                    <form hx-post="/import" hx-vals='js:{month: getSelectedMonth()}' hx-target="#expenses" hx-swap="innerHTML" enctype="multipart/form-data">
+                        <input type="file" name="file" accept=".csv" required>
+                        <button type="submit">Import</button>
+                    </form>
+                </div>
+                <div class="app-version">v1.3.0</div>
+            </div>
+        </aside>
+
+        <main class="expenses-main-pane">
         {{range .Groups}}
 
         <div class="category-group">
@@ -12,7 +82,7 @@
                 hx-swap="outerHTML"
                 {{end}}>
 
-                === {{categoryLabel .Category}} ({{printf "%.2f" .Total}}) ===
+                {{categoryLabel .Category}} ({{printf "%.2f" .Total}})
 
             </div>
 
@@ -20,30 +90,15 @@
 
             <div class="expense" data-query-amount="{{printf "%.2f" .Amount}}">
 
-                <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
-
-                <span
-                    class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .IsSmallNegative}} low-negative-amount{{end}}{{if .HasDualAlias}} dual-alias{{end}}{{if .IsGlobalAlias}} alias-global{{end}}{{if .IsInstanceAlias}} alias-instance{{end}}"
-                    data-edit-type="merchant"
-                    data-edit-id="{{.ID}}"
-                    data-month="{{$.SelectedMonth}}"
-                    title="{{.Merchant}}">
-
-                    {{if .Alias}}
-                        {{.Alias}}
-                    {{else}}
-                        {{.Merchant}}
-                    {{end}}
-                    {{if .HasDualAlias}}
-                        <span class="dual-alias-indicator" title="Entry alias overrides merchant alias">ⓘ</span>
-                    {{end}}
-                    {{if .IsInstanceAlias}}
-                        <span class="alias-kind-marker alias-kind-instance" title="Entry-specific alias override" hidden>◌</span>
-                    {{else if .IsGlobalAlias}}
-                        <span class="alias-kind-marker alias-kind-global" title="Global merchant alias" hidden>◉</span>
-                    {{end}}
-
-                </span>
+                <button
+                    class="delete-expense"
+                    type="button"
+                    hx-delete="/expense/delete?id={{.ID}}&month={{$.SelectedMonth}}"
+                    hx-target="#expenses"
+                    hx-swap="innerHTML"
+                    title="Delete expense">
+                    ×
+                </button>
 
                 {{if isNegative .Amount}}
                     <span class="amount negative">
@@ -54,6 +109,16 @@
                         {{printf "%.2f" .Amount}}
                     </span>
                 {{end}}
+
+                <span
+                    class="editable merchant{{if .IsDuplicateMerchant}} duplicate-merchant{{end}}{{if .HasDualAlias}} dual-alias{{end}}{{if .IsGlobalAlias}} alias-global{{end}}{{if .IsInstanceAlias}} alias-instance{{end}}"
+                    data-edit-type="merchant" data-edit-id="{{.ID}}" data-month="{{$.SelectedMonth}}" title="{{.Merchant}}">
+                    {{if .Alias}}{{.Alias}}{{else}}{{.Merchant}}{{end}}
+                    {{if .HasDualAlias}}<span class="dual-alias-indicator" title="Entry alias overrides merchant alias">ⓘ</span>{{end}}
+                    {{if .IsInstanceAlias}}<span class="alias-kind-marker alias-kind-instance" title="Entry-specific alias override" hidden>◌</span>{{else if .IsGlobalAlias}}<span class="alias-kind-marker alias-kind-global" title="Global merchant alias" hidden>◉</span>{{end}}
+                </span>
+
+                <span class="expense-date" style="color: #aaa;">{{.Date}}</span>
 
                 <span
                     class="editable category"
@@ -68,16 +133,6 @@
 
                 </span>
 
-                <button
-                    class="delete-expense"
-                    type="button"
-                    hx-delete="/expense/delete?id={{.ID}}&month={{$.SelectedMonth}}"
-                    hx-target="#expenses"
-                    hx-swap="innerHTML"
-                    title="Delete expense">
-                    ×
-                </button>
-
             </div>
 
             {{end}}
@@ -89,134 +144,6 @@
         <p>No expenses for this month.</p>
 
         {{end}}
+        </main>
     </div>
-
-    <aside class="categories-summary-pane">
-        <div
-            id="month-context"
-            data-selected-month="{{.SelectedMonth}}"
-            data-has-entries="{{.HasEntries}}"
-            style="display: none;">
-        </div>
-
-        <div class="month-selector">
-            <div class="month-nav-row">
-                {{if .HasPreviousMonth}}
-                <button
-                    hx-get="/expenses?month={{.PreviousMonth}}"
-                    hx-target="#expenses"
-                    hx-swap="innerHTML">
-                    &lt;
-                </button>
-                {{else}}
-                <span class="month-nav-placeholder">&lt;</span>
-                {{end}}
-
-                <span class="current-month {{.MonthToneClass}}">
-                    {{.CurrentMonth}}
-                </span>
-
-                {{if .HasNextMonth}}
-                <button
-                    hx-get="/expenses?month={{.NextMonth}}"
-                    hx-target="#expenses"
-                    hx-swap="innerHTML">
-                    &gt;
-                </button>
-                {{else}}
-                <span class="month-nav-placeholder">&gt;</span>
-                {{end}}
-            </div>
-
-            <div class="month-totals-row">
-                <span class="month-total-positive">
-                    + {{printf "%.2f" .PositiveTotal}}
-                </span>
-                |
-                <span class="month-total-negative">
-                    - {{printf "%.2f" (abs .NegativeTotal)}}
-                </span>
-            </div>
-
-            <div class="latest-entry-date">
-                {{if .LatestEntryDate}}
-                    latest entry: {{.LatestEntryDate}}<br>
-                    {{.LatestEntryDaysRemaining}} days remaining
-                {{else}}
-                    latest entry: -
-                {{end}}
-            </div>
-        </div>
-
-        {{if .CategoryBarChart}}
-        <div class="category-bars" aria-label="Spending by category">
-            {{range .CategoryBarChart.Bars}}
-                <div class="category-bar-row">
-                    <span class="category-bar-label" title="{{categoryLabel .Category}}">{{categoryLabel .Category}}</span>
-                    <div class="category-bar-line">
-                        <span class="category-bar-fill" style="width: {{printf "%.2f" .Width}}%; background: {{.Color}};"></span>
-                        <span class="category-bar-amount">{{printf "%.2f" .Total}}</span>
-                    </div>
-                </div>
-            {{end}}
-        </div>
-        {{end}}
-
-        <div class="query-controls">
-            <button id="query-toggle" type="button" aria-pressed="false">Query</button>
-            <span id="query-total" class="query-total" aria-live="polite" hidden>0.00</span>
-        </div>
-
-        <div class="entry-controls">
-            <div class="input-row">
-                <form
-                    hx-post="/expenses"
-                    hx-vals='js:{month: getSelectedMonth()}'
-                    hx-target="#expenses"
-                    hx-swap="innerHTML">
-
-                    <input
-                        name="merchant"
-                        placeholder="Merchant"
-                        required>
-
-                    <input
-                        name="amount"
-                        type="number"
-                        step="0.01"
-                        placeholder="Amount (€)"
-                        required>
-
-                    <input
-                        name="date"
-                        placeholder="DD/MM/YYYY"
-                        pattern="\d{2}/\d{2}/\d{4}"
-                        title="Use DD/MM/YYYY"
-                        required>
-
-                    <button type="submit">Add</button>
-                </form>
-            </div>
-
-            <div class="input-row">
-                <form
-                    hx-post="/import"
-                    hx-vals='js:{month: getSelectedMonth()}'
-                    hx-target="#expenses"
-                    hx-swap="innerHTML"
-                    enctype="multipart/form-data">
-
-                    <input
-                        type="file"
-                        name="file"
-                        accept=".csv"
-                        required>
-
-                    <button type="submit">Import</button>
-                </form>
-            </div>
-        </div>
-
-        <div class="app-version">v1.2.0</div>
-    </aside>
 </div>
