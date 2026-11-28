@@ -49,6 +49,7 @@ func InitDB() error {
 			name TEXT PRIMARY KEY,
 			is_system INTEGER NOT NULL DEFAULT 0,
 			is_user_created INTEGER NOT NULL DEFAULT 0,
+			created_month TEXT,
 			empty_since TEXT,
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL
@@ -64,6 +65,51 @@ func InitDB() error {
 		ADD COLUMN is_user_created INTEGER NOT NULL DEFAULT 0
 	`)
 	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+
+	_, err = db.Exec(`
+		ALTER TABLE categories
+		ADD COLUMN created_month TEXT
+	`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE categories
+		SET created_month = NULL
+		WHERE LOWER(TRIM(name)) = 'budget'
+			OR LOWER(TRIM(name)) = 'uncategorized'
+			OR SUBSTR(LTRIM(name), 1, 1) = '*'
+	`)
+	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		UPDATE categories
+		SET created_month = CASE
+			WHEN is_user_created = 1 THEN SUBSTR(created_at, 1, 7)
+			ELSE COALESCE(
+				(
+					SELECT MIN(SUBSTR(e.date, 7, 4) || '-' || SUBSTR(e.date, 4, 2))
+					FROM expenses e
+					WHERE e.category IS NOT NULL
+						AND LOWER(TRIM(e.category)) = LOWER(TRIM(categories.name))
+						AND LENGTH(TRIM(e.date)) = 10
+						AND SUBSTR(e.date, 3, 1) = '/'
+						AND SUBSTR(e.date, 6, 1) = '/'
+				),
+				SUBSTR(created_at, 1, 7)
+			)
+		END
+		WHERE created_month IS NULL
+			AND LOWER(TRIM(name)) != 'budget'
+			AND LOWER(TRIM(name)) != 'uncategorized'
+			AND SUBSTR(LTRIM(name), 1, 1) != '*'
+	`)
+	if err != nil {
 		return err
 	}
 

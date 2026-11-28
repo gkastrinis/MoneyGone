@@ -57,9 +57,6 @@ const (
 	settingCategoryLabelBudget        = "category_label_budget"
 	specialCategoryBudgetDefaultLabel = "⬇ budget"
 	categoryGarbageCollectionTTL      = 24 * time.Hour
-	categoryRecentWindowMonths        = 1
-	categoryRecentLimit               = 8
-	categoryFrequentLimit             = 8
 )
 
 var pieChartPalette = []string{
@@ -249,6 +246,21 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		monthToneClass = "month-net-negative"
 	}
 
+	allCategories, err := loadCategories()
+	if err != nil {
+		http.Error(w, "Failed to load categories", http.StatusInternalServerError)
+		log.Printf("load categories for removal: %v", err)
+		return
+	}
+	removableCategories := make([]string, 0, len(allCategories))
+	for _, category := range allCategories {
+		key := normalizeCategory(category)
+		if key == normalizeCategory(specialCategoryBudget) || key == normalizeCategory(uncategorizedCategory) {
+			continue
+		}
+		removableCategories = append(removableCategories, category)
+	}
+
 	data := ExpensesPageData{
 		CurrentMonth:             t.Format("January 2006"),
 		MonthToneClass:           monthToneClass,
@@ -263,6 +275,7 @@ func listExpenses(w http.ResponseWriter, r *http.Request) {
 		PositiveTotal:            positiveTotal,
 		NegativeTotal:            negativeTotal,
 		Groups:                   groups,
+		RemovableCategories:      removableCategories,
 		CategoryBarChart:         buildCategoryBarChart(groups),
 	}
 
@@ -881,20 +894,27 @@ func syncAndGarbageCollectCategories() error {
 	}
 
 	rows, err := tx.Query(`
-		SELECT DISTINCT TRIM(category)
+		SELECT
+			TRIM(category),
+			MIN(SUBSTR(date, 7, 4) || '-' || SUBSTR(date, 4, 2))
 		FROM expenses
 		WHERE category IS NOT NULL
 			AND TRIM(category) != ''
+			AND LENGTH(TRIM(date)) = 10
+			AND SUBSTR(date, 3, 1) = '/'
+			AND SUBSTR(date, 6, 1) = '/'
+		GROUP BY LOWER(TRIM(category))
 	`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 
-	referenced := make(map[string]struct{})
+	referenced := make(map[string]string)
 	for rows.Next() {
 		var category string
-		if err := rows.Scan(&category); err != nil {
+		var firstUsedMonth sql.NullString
+		if err := rows.Scan(&category, &firstUsedMonth); err != nil {
 			return err
 		}
 
@@ -904,30 +924,56 @@ func syncAndGarbageCollectCategories() error {
 			continue
 		}
 
-		referenced[key] = struct{}{}
+		if isStarredCategory(normalized) || isSpecialCategory(normalized) {
+			referenced[key] = ""
+		} else if firstUsedMonth.Valid {
+			referenced[key] = firstUsedMonth.String
+		} else {
+			referenced[key] = ""
+		}
 	}
 
 	if err := rows.Err(); err != nil {
 		return err
 	}
 
-	for category := range referenced {
+	for category, createdMonth := range referenced {
 		isSystem := 0
 		if isSpecialCategory(category) {
 			isSystem = 1
 		}
-
-		_, err := tx.Exec(`
-			INSERT INTO categories (name, is_system, empty_since, created_at, updated_at)
-			VALUES (?, ?, NULL, ?, ?)
-			ON CONFLICT(name) DO UPDATE SET
-				is_system = CASE
-					WHEN categories.is_system = 1 OR excluded.is_system = 1 THEN 1
-					ELSE 0
-				END,
-				empty_since = NULL,
-				updated_at = excluded.updated_at
-		`, category, isSystem, nowString, nowString)
+		var existingName string
+		var existingMonth sql.NullString
+		existingUserCreated := 0
+		err := tx.QueryRow(`
+			SELECT name, created_month, is_user_created
+			FROM categories
+			WHERE LOWER(TRIM(name)) = LOWER(?)
+			ORDER BY is_user_created DESC
+			LIMIT 1
+		`, category).Scan(&existingName, &existingMonth, &existingUserCreated)
+		if err == sql.ErrNoRows {
+			_, err = tx.Exec(`
+				INSERT INTO categories (name, is_system, created_month, empty_since, created_at, updated_at)
+				VALUES (?, ?, NULLIF(?, ''), NULL, ?, ?)
+			`, category, isSystem, createdMonth, nowString, nowString)
+		} else if err == nil {
+			if existingMonth.Valid {
+				createdMonth = existingMonth.String
+			}
+			if isStarredCategory(category) || isSpecialCategory(category) {
+				createdMonth = ""
+			}
+			_, err = tx.Exec(`
+				UPDATE categories
+				SET is_system = CASE WHEN is_system = 1 OR ? = 1 THEN 1 ELSE 0 END,
+					is_user_created = MAX(is_user_created, ?),
+					created_month = NULLIF(?, ''),
+					empty_since = NULL,
+					updated_at = ?
+				WHERE LOWER(TRIM(name)) = LOWER(?)
+			`, isSystem, existingUserCreated, createdMonth, nowString, category)
+		}
 		if err != nil {
 			return err
 		}
@@ -954,7 +1000,7 @@ func syncAndGarbageCollectCategories() error {
 				updated_at = ?
 			WHERE is_system = 0
 				AND is_user_created = 0
-				AND name NOT IN (?` + placeholders + `)
+				AND LOWER(TRIM(name)) NOT IN (?` + placeholders + `)
 		`
 
 		args := make([]any, 0, 2+len(referenced))
@@ -1002,7 +1048,6 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 
 	var (
 		value          string
-		categories     []string
 		categoryPicker *categoryPickerData
 	)
 
@@ -1023,13 +1068,7 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		value = strings.TrimSpace(value)
 		value = normalizedSpecialCategory(value)
 
-		categories, err = loadCategories()
-		if err != nil {
-			http.Error(w, "Failed to load categories", http.StatusInternalServerError)
-			return
-		}
-
-		categoryPicker, err = loadCategoryPicker(month)
+		categoryPicker, err = loadCategoryPicker(month, value)
 		if err != nil {
 			http.Error(w, "Failed to load category picker", http.StatusInternalServerError)
 			return
@@ -1074,14 +1113,12 @@ func EditField(w http.ResponseWriter, r *http.Request) {
 		ID             string
 		Field          string
 		Value          string
-		Categories     []string
 		CategoryPicker *categoryPickerData
 		Month          string
 	}{
 		ID:             id,
 		Field:          field,
 		Value:          value,
-		Categories:     categories,
 		CategoryPicker: categoryPicker,
 		Month:          month,
 	}
@@ -1258,6 +1295,10 @@ func CreateCategory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Category name is required", http.StatusBadRequest)
 		return
 	}
+	if normalizeCategory(category) == normalizeCategory(uncategorizedCategory) {
+		http.Error(w, "TBD is a reserved category", http.StatusBadRequest)
+		return
+	}
 
 	tx, err := db.Begin()
 	if err != nil {
@@ -1272,6 +1313,7 @@ func CreateCategory(w http.ResponseWriter, r *http.Request) {
 		SELECT name
 		FROM categories
 		WHERE LOWER(TRIM(name)) = LOWER(?)
+		ORDER BY is_user_created DESC
 		LIMIT 1
 	`, category).Scan(&existing)
 	if err == sql.ErrNoRows {
@@ -1298,14 +1340,19 @@ func CreateCategory(w http.ResponseWriter, r *http.Request) {
 	if isSpecialCategory(category) {
 		isSystem = 1
 	}
+	createdMonth := categoryCreatedMonth(category, selectedMonthFromRequest(r))
 	_, err = tx.Exec(`
-		INSERT INTO categories (name, is_system, is_user_created, empty_since, created_at, updated_at)
-		VALUES (?, ?, 1, NULL, ?, ?)
+		INSERT INTO categories (name, is_system, is_user_created, created_month, empty_since, created_at, updated_at)
+		VALUES (?, ?, 1, NULLIF(?, ''), NULL, ?, ?)
 		ON CONFLICT(name) DO UPDATE SET
 			is_user_created = 1,
+			created_month = CASE
+				WHEN excluded.created_month IS NULL THEN NULL
+				ELSE COALESCE(categories.created_month, excluded.created_month)
+			END,
 			empty_since = NULL,
 			updated_at = excluded.updated_at
-	`, category, isSystem, now, now)
+	`, category, isSystem, createdMonth, now, now)
 	if err != nil {
 		http.Error(w, "Failed to create category", http.StatusInternalServerError)
 		log.Printf("insert category: %v", err)
@@ -1317,6 +1364,83 @@ func CreateCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	listExpenses(w, r)
+}
+
+func RemoveCategory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	requestedCategory := strings.TrimSpace(r.FormValue("category"))
+	if requestedCategory == "" {
+		http.Error(w, "Category is required", http.StatusBadRequest)
+		return
+	}
+	key := normalizeCategory(requestedCategory)
+	if key == normalizeCategory(specialCategoryBudget) || key == normalizeCategory(uncategorizedCategory) {
+		http.Error(w, "This category cannot be removed", http.StatusBadRequest)
+		return
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		http.Error(w, "Failed to remove category", http.StatusInternalServerError)
+		log.Printf("begin remove category: %v", err)
+		return
+	}
+	defer tx.Rollback()
+
+	var category string
+	err = tx.QueryRow(`
+		SELECT name
+		FROM categories
+		WHERE LOWER(TRIM(name)) = LOWER(?)
+			AND is_system = 0
+		LIMIT 1
+	`, requestedCategory).Scan(&category)
+	if err == sql.ErrNoRows {
+		http.Error(w, "Category not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Failed to find category", http.StatusInternalServerError)
+		log.Printf("find category to remove: %v", err)
+		return
+	}
+
+	_, err = tx.Exec(`
+		UPDATE expenses
+		SET category = NULL
+		WHERE LOWER(TRIM(category)) = LOWER(?)
+	`, category)
+	if err != nil {
+		http.Error(w, "Failed to clear category from expenses", http.StatusInternalServerError)
+		log.Printf("clear removed category: %v", err)
+		return
+	}
+	_, err = tx.Exec(`
+		DELETE FROM categories
+		WHERE LOWER(TRIM(name)) = LOWER(?)
+			AND is_system = 0
+	`, category)
+	if err != nil {
+		http.Error(w, "Failed to remove category", http.StatusInternalServerError)
+		log.Printf("delete category: %v", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "Failed to remove category", http.StatusInternalServerError)
+		log.Printf("commit category removal: %v", err)
+		return
+	}
+
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after remove: %v", err)
+		return
+	}
 	listExpenses(w, r)
 }
 
@@ -1365,7 +1489,20 @@ func loadCategories() ([]string, error) {
 	return prioritizeStarredCategories(categories), nil
 }
 
-func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
+func categoryCreatedMonth(category, requestedMonth string) string {
+	if isStarredCategory(category) || isSpecialCategory(category) ||
+		normalizeCategory(category) == normalizeCategory(uncategorizedCategory) {
+		return ""
+	}
+
+	month := strings.TrimSpace(requestedMonth)
+	if _, err := time.Parse("2006-01", month); err == nil {
+		return month
+	}
+	return time.Now().Format("2006-01")
+}
+
+func loadCategoryPicker(selectedMonth, selectedCategory string) (*categoryPickerData, error) {
 	allCategories, err := loadCategories()
 	if err != nil {
 		return nil, err
@@ -1387,57 +1524,35 @@ func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
 		categories = append(categories, category)
 	}
 
-	userCreatedRows, err := db.Query(`
-		SELECT name
-		FROM categories
-		WHERE is_user_created = 1
-		ORDER BY LOWER(name), name
-	`)
-	if err != nil {
-		return nil, err
-	}
-	for userCreatedRows.Next() {
-		var category string
-		if err := userCreatedRows.Scan(&category); err != nil {
-			userCreatedRows.Close()
-			return nil, err
-		}
-		category = normalizedSpecialCategory(category)
-		key := normalizeCategory(category)
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		categories = append(categories, category)
-	}
-	if err := userCreatedRows.Err(); err != nil {
-		userCreatedRows.Close()
-		return nil, err
-	}
-	if err := userCreatedRows.Close(); err != nil {
-		return nil, err
-	}
-
 	month := strings.TrimSpace(selectedMonth)
 	if _, err := time.Parse("2006-01", month); err != nil {
 		month = time.Now().Format("2006-01")
 	}
-	rows, err := db.Query(`
-		SELECT DISTINCT TRIM(category)
-		FROM expenses
-		WHERE category IS NOT NULL
-			AND TRIM(category) != ''
-			AND substr(date, 7, 4) || '-' || substr(date, 4, 2) = ?
-		ORDER BY LOWER(TRIM(category)), TRIM(category)
-	`, month)
+	monthRows, err := db.Query(`
+		SELECT c.name
+		FROM categories c
+		WHERE c.created_month = ?
+			AND LOWER(TRIM(c.name)) != LOWER(?)
+			AND LOWER(TRIM(c.name)) != LOWER(?)
+			AND SUBSTR(LTRIM(c.name), 1, 1) != '*'
+			AND (
+				c.is_user_created = 1
+				OR EXISTS (
+					SELECT 1
+					FROM expenses e
+					WHERE e.category IS NOT NULL
+						AND LOWER(TRIM(e.category)) = LOWER(TRIM(c.name))
+				)
+			)
+		ORDER BY LOWER(c.name), c.name
+	`, month, specialCategoryBudget, uncategorizedCategory)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	for rows.Next() {
+	for monthRows.Next() {
 		var category string
-		if err := rows.Scan(&category); err != nil {
+		if err := monthRows.Scan(&category); err != nil {
+			monthRows.Close()
 			return nil, err
 		}
 		category = normalizedSpecialCategory(category)
@@ -1448,133 +1563,25 @@ func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
 		seen[key] = struct{}{}
 		categories = append(categories, category)
 	}
-	if err := rows.Err(); err != nil {
+	if err := monthRows.Err(); err != nil {
+		monthRows.Close()
 		return nil, err
+	}
+	if err := monthRows.Close(); err != nil {
+		return nil, err
+	}
+
+	selectedCategory = normalizedSpecialCategory(strings.TrimSpace(selectedCategory))
+	if selectedCategory != "" {
+		key := normalizeCategory(selectedCategory)
+		if _, exists := seen[key]; !exists {
+			categories = append(categories, selectedCategory)
+		}
 	}
 
 	return &categoryPickerData{
 		Categories: prioritizeStarredCategories(categories),
 	}, nil
-}
-
-func loadRecentCategories(selectedMonth string, windowMonths int, limit int) ([]string, error) {
-	baseMonth := time.Now().Format("2006-01")
-	if strings.TrimSpace(selectedMonth) != "" {
-		baseMonth = strings.TrimSpace(selectedMonth)
-	}
-
-	monthTime, err := time.Parse("2006-01", baseMonth)
-	if err != nil {
-		monthTime = time.Now()
-		baseMonth = monthTime.Format("2006-01")
-	}
-
-	startMonth := monthTime.AddDate(0, -windowMonths, 0).Format("2006-01")
-	endMonth := baseMonth
-
-	rows, err := db.Query(`
-		SELECT category, max_month
-		FROM (
-			SELECT
-				TRIM(category) AS category,
-				MAX(substr(date, 7, 4) || '-' || substr(date, 4, 2)) AS max_month
-			FROM expenses
-			WHERE category IS NOT NULL
-				AND TRIM(category) != ''
-				AND (substr(date, 7, 4) || '-' || substr(date, 4, 2)) >= ?
-				AND (substr(date, 7, 4) || '-' || substr(date, 4, 2)) <= ?
-			GROUP BY LOWER(TRIM(category)), TRIM(category)
-		)
-		ORDER BY max_month DESC, LOWER(category), category
-		LIMIT ?
-	`, startMonth, endMonth, limit*3)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	categories := make([]string, 0, limit)
-	seen := map[string]struct{}{}
-	for rows.Next() {
-		var category string
-		var maxMonth string
-
-		if err := rows.Scan(&category, &maxMonth); err != nil {
-			return nil, err
-		}
-
-		normalized := normalizedSpecialCategory(strings.TrimSpace(category))
-		key := normalizeCategory(normalized)
-		if key == "" {
-			continue
-		}
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		categories = append(categories, normalized)
-		if len(categories) >= limit {
-			break
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return prioritizeStarredCategories(categories), nil
-}
-
-func loadFrequentCategories(limit int) ([]string, error) {
-	rows, err := db.Query(`
-		SELECT category, cnt
-		FROM (
-			SELECT
-				TRIM(category) AS category,
-				COUNT(*) AS cnt
-			FROM expenses
-			WHERE category IS NOT NULL
-				AND TRIM(category) != ''
-			GROUP BY LOWER(TRIM(category)), TRIM(category)
-		)
-		ORDER BY cnt DESC, LOWER(category), category
-		LIMIT ?
-	`, limit*3)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	categories := make([]string, 0, limit)
-	seen := map[string]struct{}{}
-	for rows.Next() {
-		var category string
-		var count int
-
-		if err := rows.Scan(&category, &count); err != nil {
-			return nil, err
-		}
-
-		normalized := normalizedSpecialCategory(strings.TrimSpace(category))
-		key := normalizeCategory(normalized)
-		if key == "" {
-			continue
-		}
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		categories = append(categories, normalized)
-		if len(categories) >= limit {
-			break
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return prioritizeStarredCategories(categories), nil
 }
 
 func prioritizeStarredCategories(categories []string) []string {
@@ -1678,31 +1685,133 @@ func SaveCategoryGroup(w http.ResponseWriter, r *http.Request) {
 
 	newCategory = normalizedSpecialCategory(newCategory)
 
-	// "Uncategorized" represents NULL/empty categories in the UI.
-	if oldCategory == uncategorizedCategory {
-		_, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		http.Error(w, "Failed to rename category", http.StatusInternalServerError)
+		log.Printf("begin rename category: %v", err)
+		return
+	}
+	defer tx.Rollback()
+
+	oldIsUserCreated := 0
+	var oldCreatedMonth sql.NullString
+	if normalizeCategory(oldCategory) != normalizeCategory(uncategorizedCategory) {
+		err = tx.QueryRow(`
+			SELECT is_user_created, created_month
+			FROM categories
+			WHERE LOWER(TRIM(name)) = LOWER(?)
+			ORDER BY is_user_created DESC
+			LIMIT 1
+		`, oldCategory).Scan(&oldIsUserCreated, &oldCreatedMonth)
+		if err != nil && err != sql.ErrNoRows {
+			http.Error(w, "Failed to load category", http.StatusInternalServerError)
+			log.Printf("load category before rename: %v", err)
+			return
+		}
+	}
+
+	newIsUserCreated := oldIsUserCreated
+	var targetCreatedMonth sql.NullString
+	if normalizeCategory(oldCategory) != normalizeCategory(newCategory) {
+		var targetName string
+		var targetIsUserCreated int
+		err = tx.QueryRow(`
+			SELECT name, is_user_created, created_month
+			FROM categories
+			WHERE LOWER(TRIM(name)) = LOWER(?)
+			ORDER BY is_user_created DESC
+			LIMIT 1
+		`, newCategory).Scan(&targetName, &targetIsUserCreated, &targetCreatedMonth)
+		if err == nil {
+			newCategory = normalizedSpecialCategory(targetName)
+			if targetIsUserCreated > newIsUserCreated {
+				newIsUserCreated = targetIsUserCreated
+			}
+		} else if err != sql.ErrNoRows {
+			http.Error(w, "Failed to check category", http.StatusInternalServerError)
+			log.Printf("check renamed category: %v", err)
+			return
+		}
+	}
+	if normalizeCategory(oldCategory) == normalizeCategory(uncategorizedCategory) {
+		newIsUserCreated = 1
+	}
+
+	createdMonth := ""
+	switch {
+	case isStarredCategory(newCategory) || isSpecialCategory(newCategory):
+		createdMonth = ""
+	case targetCreatedMonth.Valid:
+		createdMonth = targetCreatedMonth.String
+	case !isStarredCategory(oldCategory) && oldCreatedMonth.Valid:
+		createdMonth = oldCreatedMonth.String
+	default:
+		createdMonth = categoryCreatedMonth(newCategory, selectedMonthFromRequest(r))
+	}
+
+	if normalizeCategory(oldCategory) == normalizeCategory(uncategorizedCategory) {
+		_, err = tx.Exec(`
 			UPDATE expenses
 			SET category = ?
-			WHERE category IS NULL OR category = ''
+			WHERE category IS NULL OR TRIM(category) = ''
 		`, newCategory)
-
-		if err != nil {
-			http.Error(w, "Failed to rename category", http.StatusInternalServerError)
-			log.Printf("rename category: %v", err)
-			return
-		}
 	} else {
-		_, err := db.Exec(`
+		_, err = tx.Exec(`
 			UPDATE expenses
 			SET category = ?
-			WHERE category = ?
+			WHERE LOWER(TRIM(category)) = LOWER(?)
 		`, newCategory, oldCategory)
+	}
+	if err != nil {
+		http.Error(w, "Failed to rename category", http.StatusInternalServerError)
+		log.Printf("rename category: %v", err)
+		return
+	}
 
+	if normalizeCategory(oldCategory) != normalizeCategory(uncategorizedCategory) {
+		_, err = tx.Exec(`
+			DELETE FROM categories
+			WHERE LOWER(TRIM(name)) = LOWER(?)
+		`, oldCategory)
 		if err != nil {
 			http.Error(w, "Failed to rename category", http.StatusInternalServerError)
-			log.Printf("rename category: %v", err)
+			log.Printf("remove old category record: %v", err)
 			return
 		}
+	}
+
+	isSystem := 0
+	if isSpecialCategory(newCategory) {
+		isSystem = 1
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err = tx.Exec(`
+		INSERT INTO categories (name, is_system, is_user_created, created_month, empty_since, created_at, updated_at)
+		VALUES (?, ?, ?, NULLIF(?, ''), NULL, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			is_system = CASE WHEN excluded.is_system = 1 THEN 1 ELSE categories.is_system END,
+			is_user_created = MAX(categories.is_user_created, excluded.is_user_created),
+			created_month = CASE
+				WHEN excluded.created_month IS NULL THEN NULL
+				ELSE COALESCE(categories.created_month, excluded.created_month)
+			END,
+			empty_since = NULL,
+			updated_at = excluded.updated_at
+	`, newCategory, isSystem, newIsUserCreated, createdMonth, now, now)
+	if err != nil {
+		http.Error(w, "Failed to save renamed category", http.StatusInternalServerError)
+		log.Printf("save renamed category: %v", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "Failed to rename category", http.StatusInternalServerError)
+		log.Printf("commit category rename: %v", err)
+		return
+	}
+	if err := syncAndGarbageCollectCategories(); err != nil {
+		http.Error(w, "Failed to update categories", http.StatusInternalServerError)
+		log.Printf("sync categories after rename: %v", err)
+		return
 	}
 
 	listExpenses(w, r)

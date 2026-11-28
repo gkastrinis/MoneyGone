@@ -59,7 +59,7 @@
                         <button type="submit">Add</button>
                     </form>
                 </div>
-                <div class="input-row">
+                <div class="input-row import-row">
                     <form hx-post="/import" hx-vals='js:{month: getSelectedMonth()}' hx-target="#expenses" hx-swap="innerHTML" enctype="multipart/form-data">
                         <input type="file" name="file" accept=".csv" required>
                         <button type="submit">Import</button>
@@ -69,7 +69,16 @@
                     <input type="text" name="category" placeholder="New Category" aria-label="New Category" required>
                     <button type="submit">Add</button>
                 </form>
-                <div class="app-version">v1.3.0</div>
+                <form class="category-remove-controls" hx-post="/category/remove" hx-vals='js:{month: getSelectedMonth()}' hx-target="#expenses" hx-swap="innerHTML">
+                    <select name="category" aria-label="Category to remove" required>
+                        <option value="" selected disabled>Category</option>
+                        {{range .RemovableCategories}}
+                            <option value="{{.}}">{{categoryValueLabel .}}</option>
+                        {{end}}
+                    </select>
+                    <button class="remove-category-button" type="submit" hx-confirm="Remove this category and set its expenses to TBD?">Remove</button>
+                </form>
+                <div class="app-version">v1.4.0</div>
             </div>
         </aside>
 

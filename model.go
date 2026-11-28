@@ -33,6 +33,7 @@ type ExpensesPageData struct {
 	PositiveTotal            float64
 	NegativeTotal            float64
 	Groups                   []ExpenseGroup
+	RemovableCategories      []string
 	CategoryBarChart         *CategoryBarChartData
 }
 
