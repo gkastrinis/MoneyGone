@@ -19,6 +19,7 @@ func main() {
 
 	http.HandleFunc("/category-group/edit", EditCategoryGroup)
 	http.HandleFunc("/category-group/save", SaveCategoryGroup)
+	http.HandleFunc("/category", CreateCategory)
 
 	http.HandleFunc("/expense/delete", DeleteExpense)
 

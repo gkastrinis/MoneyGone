@@ -8,21 +8,7 @@
         <select
             name="value"
             autofocus
-            onchange="
-                const isNew = this.value === '__new__';
-                const input = this.form.querySelector('input[name=&quot;new_value&quot;]');
-                const save = this.form.querySelector('button[name=&quot;save_new_category&quot;]');
-
-                input.style.display = isNew ? 'inline-block' : 'none';
-                input.disabled = !isNew;
-                input.required = isNew;
-                save.style.display = isNew ? 'inline-block' : 'none';
-                if (isNew) {
-                    input.focus();
-                } else {
-                    this.form.requestSubmit();
-                }
-            ">
+            onchange="this.form.requestSubmit()">
             <option value="" {{if not .Value}}selected{{end}}>? TBD</option>
 
             {{if .CategoryPicker}}
@@ -30,20 +16,7 @@
                     <option value="{{.}}" {{if eq $.Value .}}selected{{end}}>{{categoryValueLabel .}}</option>
                 {{end}}
             {{end}}
-            <option value="__new__">+ New category...</option>
         </select>
-
-        <input
-            name="new_value"
-            placeholder="New category"
-            autocomplete="off"
-            style="display:none"
-            disabled>
-        <button
-            type="submit"
-            name="save_new_category"
-            value="1"
-            style="display:none">Save</button>
     {{else if eq .Field "merchant"}}
         <input
             name="value"

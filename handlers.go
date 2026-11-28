@@ -319,7 +319,7 @@ func buildCategoryBarChart(groups []ExpenseGroup) *CategoryBarChartData {
 			Color:    color,
 			// Reserve room for the amount label after the bar.
 			Width: (input.weight / maxWeight) * 58,
-			Total:    -input.weight,
+			Total: -input.weight,
 		})
 	}
 
@@ -940,6 +940,7 @@ func syncAndGarbageCollectCategories() error {
 				empty_since = COALESCE(empty_since, ?),
 				updated_at = ?
 			WHERE is_system = 0
+				AND is_user_created = 0
 		`, nowString, nowString)
 		if err != nil {
 			return err
@@ -952,6 +953,7 @@ func syncAndGarbageCollectCategories() error {
 				empty_since = COALESCE(empty_since, ?),
 				updated_at = ?
 			WHERE is_system = 0
+				AND is_user_created = 0
 				AND name NOT IN (?` + placeholders + `)
 		`
 
@@ -970,6 +972,7 @@ func syncAndGarbageCollectCategories() error {
 	_, err = tx.Exec(`
 		DELETE FROM categories
 		WHERE is_system = 0
+			AND is_user_created = 0
 			AND empty_since IS NOT NULL
 			AND empty_since <= ?
 	`, cutoff)
@@ -1102,35 +1105,6 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 	switch field {
 
 	case "category":
-		newCategory := strings.TrimSpace(r.FormValue("new_value"))
-
-		if value == "__new__" {
-			if newCategory == "" {
-				http.Error(w, "New category is required", http.StatusBadRequest)
-				return
-			}
-
-			value = normalizedSpecialCategory(newCategory)
-			// Category identity is case-insensitive. Reuse the spelling already
-			// used by expenses so adding "family" does not create a second
-			// category alongside "Family".
-			var existing string
-			err := db.QueryRow(`
-				SELECT TRIM(category)
-				FROM expenses
-				WHERE category IS NOT NULL
-					AND LOWER(TRIM(category)) = LOWER(?)
-				ORDER BY category
-				LIMIT 1
-			`, value).Scan(&existing)
-			if err == nil {
-				value = normalizedSpecialCategory(existing)
-			} else if err != sql.ErrNoRows {
-				http.Error(w, "Failed to check category", http.StatusInternalServerError)
-				log.Printf("find existing category: %v", err)
-				return
-			}
-		}
 		value = normalizedSpecialCategory(value)
 
 		_, err := db.Exec(`
@@ -1273,11 +1247,84 @@ func SaveField(w http.ResponseWriter, r *http.Request) {
 	listExpenses(w, r)
 }
 
+func CreateCategory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	category := normalizedSpecialCategory(strings.TrimSpace(r.FormValue("category")))
+	if category == "" {
+		http.Error(w, "Category name is required", http.StatusBadRequest)
+		return
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		http.Error(w, "Failed to create category", http.StatusInternalServerError)
+		log.Printf("begin create category: %v", err)
+		return
+	}
+	defer tx.Rollback()
+
+	var existing string
+	err = tx.QueryRow(`
+		SELECT name
+		FROM categories
+		WHERE LOWER(TRIM(name)) = LOWER(?)
+		LIMIT 1
+	`, category).Scan(&existing)
+	if err == sql.ErrNoRows {
+		err = tx.QueryRow(`
+			SELECT TRIM(category)
+			FROM expenses
+			WHERE category IS NOT NULL
+				AND LOWER(TRIM(category)) = LOWER(?)
+			ORDER BY category
+			LIMIT 1
+		`, category).Scan(&existing)
+	}
+	if err != nil && err != sql.ErrNoRows {
+		http.Error(w, "Failed to check category", http.StatusInternalServerError)
+		log.Printf("find existing category: %v", err)
+		return
+	}
+	if err == nil {
+		category = normalizedSpecialCategory(existing)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	isSystem := 0
+	if isSpecialCategory(category) {
+		isSystem = 1
+	}
+	_, err = tx.Exec(`
+		INSERT INTO categories (name, is_system, is_user_created, empty_since, created_at, updated_at)
+		VALUES (?, ?, 1, NULL, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			is_user_created = 1,
+			empty_since = NULL,
+			updated_at = excluded.updated_at
+	`, category, isSystem, now, now)
+	if err != nil {
+		http.Error(w, "Failed to create category", http.StatusInternalServerError)
+		log.Printf("insert category: %v", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, "Failed to create category", http.StatusInternalServerError)
+		log.Printf("commit category: %v", err)
+		return
+	}
+
+	listExpenses(w, r)
+}
+
 func loadCategories() ([]string, error) {
 	rows, err := db.Query(`
 		SELECT c.name
 		FROM categories c
-		WHERE EXISTS (
+		WHERE c.is_user_created = 1 OR EXISTS (
 				SELECT 1
 				FROM expenses e
 				WHERE e.category IS NOT NULL
@@ -1338,6 +1385,37 @@ func loadCategoryPicker(selectedMonth string) (*categoryPickerData, error) {
 		}
 		seen[key] = struct{}{}
 		categories = append(categories, category)
+	}
+
+	userCreatedRows, err := db.Query(`
+		SELECT name
+		FROM categories
+		WHERE is_user_created = 1
+		ORDER BY LOWER(name), name
+	`)
+	if err != nil {
+		return nil, err
+	}
+	for userCreatedRows.Next() {
+		var category string
+		if err := userCreatedRows.Scan(&category); err != nil {
+			userCreatedRows.Close()
+			return nil, err
+		}
+		category = normalizedSpecialCategory(category)
+		key := normalizeCategory(category)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		categories = append(categories, category)
+	}
+	if err := userCreatedRows.Err(); err != nil {
+		userCreatedRows.Close()
+		return nil, err
+	}
+	if err := userCreatedRows.Close(); err != nil {
+		return nil, err
 	}
 
 	month := strings.TrimSpace(selectedMonth)

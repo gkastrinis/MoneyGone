@@ -65,6 +65,10 @@
                         <button type="submit">Import</button>
                     </form>
                 </div>
+                <form class="category-create-controls" hx-post="/category" hx-vals='js:{month: getSelectedMonth()}' hx-target="#expenses" hx-swap="innerHTML">
+                    <input type="text" name="category" placeholder="New Category" aria-label="New Category" required>
+                    <button type="submit">Add</button>
+                </form>
                 <div class="app-version">v1.3.0</div>
             </div>
         </aside>
@@ -94,6 +98,7 @@
                     class="delete-expense"
                     type="button"
                     hx-delete="/expense/delete?id={{.ID}}&month={{$.SelectedMonth}}"
+                    hx-confirm="Delete this expense?"
                     hx-target="#expenses"
                     hx-swap="innerHTML"
                     title="Delete expense">

@@ -48,6 +48,7 @@ func InitDB() error {
 		CREATE TABLE IF NOT EXISTS categories (
 			name TEXT PRIMARY KEY,
 			is_system INTEGER NOT NULL DEFAULT 0,
+			is_user_created INTEGER NOT NULL DEFAULT 0,
 			empty_since TEXT,
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL
@@ -55,6 +56,14 @@ func InitDB() error {
 	`)
 
 	if err != nil {
+		return err
+	}
+
+	_, err = db.Exec(`
+		ALTER TABLE categories
+		ADD COLUMN is_user_created INTEGER NOT NULL DEFAULT 0
+	`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 		return err
 	}
 

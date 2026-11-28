@@ -13,7 +13,7 @@
         rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='80'%3E%F0%9F%92%B8%3C/text%3E%3C/svg%3E">
 
-    <link rel="stylesheet" href="/static/style.css?v=21">
+    <link rel="stylesheet" href="/static/style.css?v=26">
 
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
@@ -28,7 +28,15 @@
 </body>
 
 <script>
+window.addEventListener("pointerdown", function (event) {
+    const categoryEditor = event.target.closest(".inline-edit-category");
+    if (!categoryEditor) {
+        closeCategoryEditors();
+    }
+}, true);
+
 document.addEventListener("click", function (event) {
+
     const queryToggle = event.target.closest("#query-toggle");
     if (queryToggle) {
         const active = queryToggle.getAttribute("aria-pressed") !== "true";
@@ -72,6 +80,7 @@ document.addEventListener("click", function (event) {
     const type = field.dataset.editType;
     const id = field.dataset.editId;
     const month = field.dataset.month || getSelectedMonth();
+    const originalField = field.cloneNode(true);
 
     htmx.ajax("GET", `/edit?id=${id}&field=${type}&month=${encodeURIComponent(month)}`, {
         target: field,
@@ -81,7 +90,11 @@ document.addEventListener("click", function (event) {
             return;
         }
 
-        const select = document.querySelector(`select[name="value"]`);
+        const editor = document.querySelector(".inline-edit-category");
+        if (editor) {
+            editor._originalField = originalField;
+        }
+        const select = editor?.querySelector(`select[name="value"]`);
         if (!select) {
             return;
         }
@@ -90,12 +103,66 @@ document.addEventListener("click", function (event) {
         if (typeof select.showPicker === "function") {
             try {
                 select.showPicker();
+                watchCategoryPicker(select, editor);
             } catch (_) {
-                // The browser may not preserve the click activation across the request.
+                // The browser may not preserve click activation across the request.
             }
         }
     });
 });
+
+document.addEventListener("focusout", function (event) {
+    if (!event.target.matches(".inline-edit-category select[name='value']")) {
+        return;
+    }
+
+    const editor = event.target.closest(".inline-edit-category");
+    // Let the browser move focus first, including when focus moves to the
+    // new-category input after choosing that option.
+    setTimeout(() => {
+        if (editor && !editor.contains(document.activeElement)) {
+            closeCategoryEditor(editor);
+        }
+    }, 0);
+});
+
+function closeCategoryEditors() {
+    document.querySelectorAll(".inline-edit-category").forEach((editor) => {
+        closeCategoryEditor(editor);
+    });
+}
+
+function closeCategoryEditor(editor) {
+    if (editor._originalField) {
+        editor.replaceWith(editor._originalField);
+    }
+}
+
+function watchCategoryPicker(select, editor) {
+    if (!CSS.supports("selector(:open)")) return;
+
+    let sawOpen = false;
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+        if (!editor.isConnected) {
+            clearInterval(timer);
+            return;
+        }
+
+        const isOpen = select.matches(":open");
+        if (isOpen) {
+            sawOpen = true;
+            return;
+        }
+
+        if (sawOpen) {
+            clearInterval(timer);
+            closeCategoryEditor(editor);
+        } else if (Date.now() - startedAt > 1500) {
+            clearInterval(timer);
+        }
+    }, 50);
+}
 
 function updateQueryTotal() {
     const totalLabel = document.querySelector("#query-total");
